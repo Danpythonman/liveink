@@ -1,0 +1,348 @@
+/**
+ * InkModel — the vector document on top of a Y.Doc. DOM-free (usable in Node tests).
+ *
+ * Yjs layout:
+ *   doc.getMap('objects') : Y.Map<id, Y.Map<field, value>>
+ *     each object map holds the InkObject fields (id, type, author, color, z, ...).
+ *     Field-level maps mean concurrent edits to different fields (e.g. move vs. recolor)
+ *     merge, and per-field last-writer-wins otherwise.
+ *
+ * Undo: one Y.UndoManager per model tracking only `this.localOrigin`, so undo/redo only
+ * ever reverts this client's own transactions (remote updates use a different origin).
+ * Undo grouping is explicit: every user action calls `action()` (which stops capturing),
+ * continuous gestures (eraser drag) use `continueAction()` to merge into the same step.
+ */
+import * as Y from 'yjs';
+import { MAX_MASK_BYTES, MAX_MASK_PIXELS, fromBase64, toBase64 } from './mask.js';
+import type { InkDocument, InkObject, ShapeKind } from './types.js';
+
+export interface ChangeInfo {
+  /** True if the change was made by this model (incl. its undo/redo). */
+  local: boolean;
+  added: Set<string>;
+  updated: Set<string>;
+  removed: Set<string>;
+}
+
+type Listener = (info: ChangeInfo) => void;
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+/** Input to InkModel.add(): an object without id/author/z (those are optional). */
+export type NewInkObject = DistributiveOmit<InkObject, 'id' | 'author' | 'z'> & Partial<Pick<InkObject, 'id' | 'author' | 'z'>>;
+
+const SHAPES: ReadonlySet<string> = new Set<ShapeKind>(['line', 'rect', 'ellipse']);
+const MAX_POINTS = 200_000;
+const MAX_TEXT = 10_000;
+
+export function randomId(len = 16): string {
+  const bytes = new Uint8Array(len);
+  globalThis.crypto.getRandomValues(bytes);
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let s = '';
+  for (let i = 0; i < len; i++) s += chars[bytes[i]! % 36];
+  return s;
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isStr = (v: unknown): v is string => typeof v === 'string';
+
+/** Validate/normalise an untrusted object (from JSON import or a remote peer). */
+export function sanitizeObject(raw: unknown): InkObject | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  if (!isStr(o.id) || o.id.length < 1 || o.id.length > 64) return null;
+  const author = isStr(o.author) ? o.author.slice(0, 64) : 'unknown';
+  const color = isStr(o.color) && o.color.length <= 64 ? o.color : '#000000';
+  const z = isNum(o.z) ? o.z : 0;
+  const width = isNum(o.width) ? Math.min(Math.max(o.width, 0.1), 500) : 2;
+  if (o.type === 'stroke') {
+    if (!Array.isArray(o.points) || o.points.length < 2 || o.points.length > MAX_POINTS) return null;
+    const pts = o.points as unknown[];
+    const n = pts.length - (pts.length % 2);
+    const points: number[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const v = pts[i];
+      if (!isNum(v)) return null;
+      points[i] = v;
+    }
+    return { id: o.id, type: 'stroke', author, color, z, width, points };
+  }
+  if (isStr(o.type) && SHAPES.has(o.type)) {
+    if (!isNum(o.x1) || !isNum(o.y1) || !isNum(o.x2) || !isNum(o.y2)) return null;
+    const shape = { id: o.id, type: o.type as ShapeKind, author, color, z, width, x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2 };
+    if (o.type !== 'line' && isStr(o.fill) && o.fill.length > 0 && o.fill.length <= 64) return { ...shape, fill: o.fill };
+    return shape;
+  }
+  if (o.type === 'fill') {
+    if (!isNum(o.x) || !isNum(o.y) || !isNum(o.res) || !isNum(o.mw) || !isNum(o.mh)) return null;
+    if (!(o.res >= 0.1 && o.res <= 16)) return null;
+    const mw = Math.floor(o.mw), mh = Math.floor(o.mh);
+    if (mw < 1 || mh < 1 || mw * mh > MAX_MASK_PIXELS) return null;
+    let mask: Uint8Array;
+    if (o.mask instanceof Uint8Array) mask = o.mask;
+    else if (isStr(o.mask)) {
+      try {
+        mask = fromBase64(o.mask);
+      } catch {
+        return null;
+      }
+    } else return null;
+    if (mask.length < 1 || mask.length > MAX_MASK_BYTES) return null;
+    return { id: o.id, type: 'fill', author, color, z, x: o.x, y: o.y, res: o.res, mw, mh, mask };
+  }
+  if (o.type === 'text') {
+    if (!isNum(o.x) || !isNum(o.y) || !isStr(o.text)) return null;
+    const fontSize = isNum(o.fontSize) ? Math.min(Math.max(o.fontSize, 4), 400) : 28;
+    return { id: o.id, type: 'text', author, color, z, x: o.x, y: o.y, text: o.text.slice(0, MAX_TEXT), fontSize };
+  }
+  return null;
+}
+
+function roundObject(o: InkObject): InkObject {
+  switch (o.type) {
+    case 'stroke':
+      return { ...o, points: o.points.map(r2) };
+    case 'text':
+      return { ...o, x: r2(o.x), y: r2(o.y) };
+    case 'fill':
+      return { ...o, x: Math.round(o.x * 10000) / 10000, y: Math.round(o.y * 10000) / 10000 };
+    default:
+      return { ...o, x1: r2(o.x1), y1: r2(o.y1), x2: r2(o.x2), y2: r2(o.y2) };
+  }
+}
+
+export class InkModel {
+  readonly doc: Y.Doc;
+  readonly objectsMap: Y.Map<Y.Map<unknown>>;
+  readonly undoManager: Y.UndoManager;
+  /** Transaction origin for this client's own edits (tracked by the UndoManager). */
+  readonly localOrigin: object = { name: 'ink-local' };
+  author: string;
+
+  private listeners = new Set<Listener>();
+  private cache = new Map<string, InkObject>();
+  private ordered: InkObject[] | null = null;
+  private maxZ = 0;
+
+  constructor(opts: { doc?: Y.Doc; author?: string } = {}) {
+    this.doc = opts.doc ?? new Y.Doc();
+    this.author = opts.author ?? randomId(10);
+    this.objectsMap = this.doc.getMap('objects');
+    this.undoManager = new Y.UndoManager(this.objectsMap, {
+      trackedOrigins: new Set([this.localOrigin]),
+      captureTimeout: 1e12, // grouping is explicit via stopCapturing()
+    });
+    this.rebuildCache();
+    this.objectsMap.observeDeep((events, tr) => this.onDeep(events, tr));
+  }
+
+  // ------------------------------------------------------------------ reading
+
+  onChange(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  get size(): number {
+    return this.cache.size;
+  }
+
+  get(id: string): InkObject | undefined {
+    return this.cache.get(id);
+  }
+
+  has(id: string): boolean {
+    return this.cache.has(id);
+  }
+
+  /** All objects in paint order (cached until the next change). Do not mutate. */
+  list(): readonly InkObject[] {
+    if (!this.ordered) {
+      this.ordered = [...this.cache.values()].sort((a, b) => a.z - b.z || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    }
+    return this.ordered;
+  }
+
+  /** True if `id` paints above every other object (used for incremental rendering). */
+  isTopmost(id: string): boolean {
+    const l = this.list();
+    return l.length > 0 && l[l.length - 1]!.id === id;
+  }
+
+  toJSON(width: number, height: number): InkDocument {
+    // Fill masks are binary in Yjs and base64 strings in JSON.
+    const objects = this.list().map((o) => (o.type === 'fill' ? { ...o, mask: typeof o.mask === 'string' ? o.mask : toBase64(o.mask) } : structuredClone(o)));
+    return { format: 'ink-canvas', version: 1, width, height, objects };
+  }
+
+  // ------------------------------------------------------------------ writing
+
+  /** Start a new undo step and run `fn` in a local transaction. */
+  action(fn: () => void): void {
+    this.undoManager.stopCapturing();
+    this.doc.transact(fn, this.localOrigin);
+  }
+
+  /** Run `fn` in a local transaction merged into the current undo step. */
+  continueAction(fn: () => void): void {
+    this.doc.transact(fn, this.localOrigin);
+  }
+
+  nextZ(): number {
+    return Math.floor(this.maxZ) + 1;
+  }
+
+  /** Create a new object. Missing id/author/z are filled in. Returns the stored object. */
+  add(obj: NewInkObject, merge = false): InkObject {
+    const full = sanitizeObject({ id: randomId(), author: this.author, z: this.nextZ(), ...obj });
+    if (!full) throw new Error('invalid object');
+    const o = roundObject(full);
+    const run = merge ? this.continueAction.bind(this) : this.action.bind(this);
+    run(() => this.objectsMap.set(o.id, this.toYMap(o)));
+    return o;
+  }
+
+  /** Patch fields of objects: map of id -> partial fields (`null` deletes an optional field). One undo step. */
+  update(patches: Map<string, Partial<InkObject>> | Record<string, Partial<InkObject>>, merge = false): void {
+    const entries = patches instanceof Map ? [...patches] : Object.entries(patches);
+    const run = merge ? this.continueAction.bind(this) : this.action.bind(this);
+    run(() => {
+      for (const [id, patch] of entries) {
+        const m = this.objectsMap.get(id);
+        if (!m) continue;
+        for (const [k, v] of Object.entries(patch)) {
+          if (k === 'id' || k === 'type' || v === undefined) continue;
+          if (v === null) {
+            m.delete(k);
+            continue;
+          }
+          m.set(k, k === 'points' && Array.isArray(v) ? (v as number[]).map(r2) : typeof v === 'number' ? r2(v) : v);
+        }
+      }
+    });
+  }
+
+  remove(ids: Iterable<string>, merge = false): void {
+    const list = [...ids].filter((id) => this.objectsMap.has(id));
+    if (!list.length) return;
+    const run = merge ? this.continueAction.bind(this) : this.action.bind(this);
+    run(() => {
+      for (const id of list) this.objectsMap.delete(id);
+    });
+  }
+
+  clear(): void {
+    if (this.objectsMap.size === 0) return;
+    this.action(() => {
+      for (const id of [...this.objectsMap.keys()]) this.objectsMap.delete(id);
+    });
+  }
+
+  /** Replace the whole document (one undo step). Invalid objects are skipped. Returns count loaded. */
+  load(doc: unknown): number {
+    const raw = doc && typeof doc === 'object' ? (doc as { objects?: unknown }).objects : undefined;
+    if (!Array.isArray(raw)) throw new Error('Invalid ink document: missing "objects" array');
+    const objs: InkObject[] = [];
+    const seen = new Set<string>();
+    for (const r of raw) {
+      const o = sanitizeObject(r);
+      if (!o) continue;
+      if (seen.has(o.id)) o.id = randomId();
+      seen.add(o.id);
+      objs.push(roundObject(o));
+    }
+    this.action(() => {
+      for (const id of [...this.objectsMap.keys()]) this.objectsMap.delete(id);
+      for (const o of objs) this.objectsMap.set(o.id, this.toYMap(o));
+    });
+    return objs.length;
+  }
+
+  undo(): boolean {
+    this.undoManager.stopCapturing();
+    return this.undoManager.undo() !== null;
+  }
+
+  redo(): boolean {
+    this.undoManager.stopCapturing();
+    return this.undoManager.redo() !== null;
+  }
+
+  canUndo(): boolean {
+    return this.undoManager.canUndo();
+  }
+
+  canRedo(): boolean {
+    return this.undoManager.canRedo();
+  }
+
+  destroy(): void {
+    this.undoManager.destroy();
+    this.listeners.clear();
+  }
+
+  // ------------------------------------------------------------------ internals
+
+  private toYMap(o: InkObject): Y.Map<unknown> {
+    const m = new Y.Map<unknown>();
+    for (const [k, v] of Object.entries(o)) m.set(k, v);
+    return m;
+  }
+
+  private readObject(m: Y.Map<unknown>, key: string): InkObject | null {
+    const o = sanitizeObject(m.toJSON());
+    return o && o.id === key ? o : null;
+  }
+
+  private rebuildCache(): void {
+    this.cache.clear();
+    this.maxZ = 0;
+    this.objectsMap.forEach((m, key) => {
+      const o = m instanceof Y.Map ? this.readObject(m, key) : null;
+      if (o) {
+        this.cache.set(key, o);
+        if (o.z > this.maxZ) this.maxZ = o.z;
+      }
+    });
+    this.ordered = null;
+  }
+
+  private onDeep(events: Y.YEvent<any>[], tr: Y.Transaction): void {
+    const info: ChangeInfo = {
+      local: tr.origin === this.localOrigin || tr.origin === this.undoManager,
+      added: new Set(),
+      updated: new Set(),
+      removed: new Set(),
+    };
+    const touched = new Set<string>();
+    for (const ev of events) {
+      if (ev.target === this.objectsMap) {
+        for (const [key, change] of (ev as Y.YMapEvent<unknown>).changes.keys) {
+          touched.add(key);
+          if (change.action === 'delete') info.removed.add(key);
+          else info.added.add(key);
+        }
+      } else {
+        const key = ev.path[0];
+        if (typeof key === 'string') touched.add(key);
+      }
+    }
+    for (const key of touched) {
+      const m = this.objectsMap.get(key);
+      const o = m instanceof Y.Map ? this.readObject(m, key) : null;
+      if (o) {
+        if (!info.added.has(key)) info.updated.add(key);
+        info.removed.delete(key);
+        this.cache.set(key, o);
+        if (o.z > this.maxZ) this.maxZ = o.z;
+      } else {
+        if (this.cache.delete(key)) info.removed.add(key);
+        info.added.delete(key);
+        info.updated.delete(key);
+      }
+    }
+    this.ordered = null;
+    for (const l of this.listeners) l(info);
+  }
+}
