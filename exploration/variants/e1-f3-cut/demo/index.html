@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- viewport-fit + no user scaling: pinch-zoom on the drawing surface would fight the pen -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Ink Canvas · Variant E1</title>
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1.2-4.4L16.6 4.2a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.4 18.8z"/></svg>
+      </span>
+      <div>
+        <div class="title">Ink Canvas <span class="variant">E1 · F3 + pixel eraser (cut geometry) + page background</span></div>
+        <div class="share">Room <b id="room-name"></b> · <span class="share-label">open on another device:</span> <a id="share-url" href="#"></a> <button id="copy" class="mini" type="button">Copy</button></div>
+      </div>
+    </div>
+    <div class="presence">
+      <div id="peers" class="peers" aria-label="Connected peers"></div>
+      <div id="status" class="status" data-status="disconnected"><span class="dot"></span><span id="status-text">offline</span></div>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" class="tab active" data-tab="main" aria-selected="true">Canvas</button>
+    <button role="tab" class="tab" data-tab="headless" aria-selected="false">Headless API</button>
+  </nav>
+
+  <main>
+    <section id="tab-main" class="tab-panel active">
+      <div class="controls" role="group" aria-label="Demo controls">
+        <button id="export-json" type="button">Export JSON</button>
+        <button id="export-svg" type="button">Export SVG</button>
+        <button id="export-png" type="button">Export PNG</button>
+        <label class="file-btn">Import JSON<input id="import-json" type="file" accept="application/json,.json"></label>
+        <button id="load-fill-test" type="button" title="Replace this room's drawing with the fill test preset">Load fill test</button>
+        <button id="load-stress" type="button" title="Replace this room's drawing with 3000 random strokes (eraser performance check)">Load 3000 strokes</button>
+        <span class="sep"></span>
+        <label class="check"><input id="readonly" type="checkbox"> Read-only</label>
+        <label class="select">Input
+          <select id="input-mode">
+            <option value="auto">auto (pen → ignore touch)</option>
+            <option value="any">any (touch always draws)</option>
+            <option value="pen-only">pen-only</option>
+          </select>
+        </label>
+        <span id="pen-badge" class="badge" hidden>✎ Pen mode — touch ignored</span>
+        <span class="sep"></span>
+        <label class="check"><input id="offline" type="checkbox"> Simulate offline</label>
+        <button id="toggle-debug" type="button" class="accent">Debug panel</button>
+      </div>
+      <ink-canvas id="ink" toolbar width="1600" height="1000"></ink-canvas>
+    </section>
+
+    <section id="tab-headless" class="tab-panel">
+      <p class="hint">This <code>&lt;ink-canvas&gt;</code> has <b>no built-in toolbar</b>; the buttons below are plain host-page HTML calling the public JS API.
+        It joins the same room as the main canvas (as a second client) once this tab is opened.</p>
+      <div class="controls headless-controls">
+        <button data-tool="pen">Pen</button>
+        <button data-tool="eraser">Eraser</button>
+        <button data-tool="line">Line</button>
+        <button data-tool="rect">Rect</button>
+        <button data-tool="ellipse">Ellipse</button>
+        <button data-tool="text">Text</button>
+        <button data-tool="select">Select</button>
+        <button data-tool="fill">Fill</button>
+        <span class="sep"></span>
+        <button data-color="#1f2328" class="swatch-btn" style="--c:#1f2328" aria-label="Black"></button>
+        <button data-color="#e5484d" class="swatch-btn" style="--c:#e5484d" aria-label="Red"></button>
+        <button data-color="#0090ff" class="swatch-btn" style="--c:#0090ff" aria-label="Blue"></button>
+        <label class="select">Width <input id="h-width" type="range" min="1" max="30" value="4"></label>
+        <span class="sep"></span>
+        <button id="h-undo">Undo</button>
+        <button id="h-redo">Redo</button>
+        <button id="h-delete">Delete selection</button>
+        <button id="h-clear">Clear</button>
+        <button id="h-svg">Show SVG</button>
+        <label class="select">Eraser <select id="h-eraser-mode"><option value="pixel">pixel</option><option value="object">object</option></select></label>
+        <label class="select">Size <input id="h-eraser-size" type="range" min="4" max="100" value="20"></label>
+        <label class="select">Background <input id="h-bg" type="color" value="#ffffff"></label>
+      </div>
+      <div class="headless-row">
+        <ink-canvas id="ink2" width="1600" height="1000"></ink-canvas>
+        <div class="api-log"><div class="log-title">Events</div><ol id="h-log"></ol></div>
+      </div>
+      <div id="h-svg-out" class="svg-out" hidden></div>
+    </section>
+  </main>
+
+  <aside id="debug" class="debug" hidden>
+    <div class="debug-head" id="dbg-head" title="Drag to move">
+      <b>⠿ Pointer debug</b>
+      <span id="dbg-mode" class="badge"></span>
+      <button id="dbg-reset-pen" class="mini" type="button">Reset pen mode</button>
+      <button id="dbg-clear" class="mini" type="button">Clear log</button>
+      <button id="dbg-min" class="mini" type="button" aria-label="Minimise">–</button>
+      <button id="dbg-close" class="mini" type="button" aria-label="Close">✕</button>
+    </div>
+    <div class="debug-grid">
+      <div class="stat"><span>input → draw</span><b id="st-draw">–</b></div>
+      <div class="stat"><span>input → present*</span><b id="st-present">–</b></div>
+      <div class="stat"><span>frame interval</span><b id="st-frame">–</b></div>
+      <div class="stat"><span>input events/s</span><b id="st-eps">–</b></div>
+      <div class="stat"><span>coalesced/event</span><b id="st-coal">–</b></div>
+      <div class="stat"><span>render static / live</span><b id="st-render">–</b></div>
+      <div class="stat"><span>network RTT</span><b id="st-rtt">–</b></div>
+      <div class="stat"><span>objects</span><b id="st-objs">–</b></div>
+    </div>
+    <div class="features" id="dbg-features"></div>
+    <div class="fill-dbg">
+      <div class="log-title">Fill (pure geometry, Clipper2)</div>
+      <div class="debug-grid">
+        <div class="stat"><span>last fill: tap → visible</span><b id="fl-ms">–</b></div>
+        <div class="stat"><span>geometry (engine)</span><b id="fl-compute">–</b></div>
+        <div class="stat"><span>outcome</span><b id="fl-outcome">–</b></div>
+        <div class="stat"><span>touched page edge</span><b id="fl-edge">–</b></div>
+        <div class="stat"><span>stored size</span><b id="fl-size">–</b></div>
+        <div class="stat"><span>rings / vertices</span><b id="fl-verts">–</b></div>
+        <div class="stat"><span>windows / objects used</span><b id="fl-win">–</b></div>
+        <div class="stat"><span>runs in</span><b id="fl-worker">–</b></div>
+      </div>
+      <div class="fill-params" id="fl-params"></div>
+    </div>
+    <div class="fill-dbg">
+      <div class="log-title">Pixel eraser (cut geometry)</div>
+      <div class="debug-grid">
+        <div class="stat"><span>mode / size</span><b id="er-mode">–</b></div>
+        <div class="stat"><span>preview mask / frame</span><b id="er-mask">–</b></div>
+        <div class="stat"><span>last commit (plan)</span><b id="er-commit">–</b></div>
+        <div class="stat"><span>cut: strokes / shapes / fills / text</span><b id="er-cut">–</b></div>
+        <div class="stat"><span>removed / added / updated</span><b id="er-edits">–</b></div>
+        <div class="stat"><span>candidates / path points</span><b id="er-cand">–</b></div>
+        <div class="stat"><span>background</span><b id="er-bg">–</b></div>
+      </div>
+    </div>
+    <div class="toggles">
+      <label class="check"><input type="checkbox" id="opt-predict" checked> predicted tail</label>
+      <label class="check"><input type="checkbox" id="opt-coalesce" checked> coalesced events</label>
+      <label class="check"><input type="checkbox" id="opt-lowlat" checked> desynchronized live layer</label>
+      <label class="check"><input type="checkbox" id="opt-raw" checked> pointerrawupdate</label>
+    </div>
+    <div class="counts" id="dbg-counts"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>event</th><th>type</th><th>id</th><th>pressure</th><th>w×h</th><th>btns</th><th>prim</th><th>coal/pred</th><th>result</th></tr></thead>
+        <tbody id="dbg-rows"></tbody>
+      </table>
+    </div>
+    <div class="foot">* ≈ input timestamp → next animation frame after drawing (upper-bound estimate of on-screen time). Move events are logged at most every 50&nbsp;ms; down/up/cancel always.</div>
+  </aside>
+
+  <script type="module" src="demo.js"></script>
+</body>
+</html>
