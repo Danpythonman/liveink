@@ -1,0 +1,32 @@
+{
+  "name": "ink-canvas-g1-e3-complete",
+  "version": "0.1.0",
+  "description": "Variant E3: E1 (F3 + cut geometry) with exact outline cuts: erased ink becomes its exact outline polygon (inkshape) so the result matches the preview; plus a synced page background colour. Based on F3: variant C (<ink-canvas>, layered Canvas 2D, Yjs, low-latency pen input) plus a paint-bucket tool computed with pure polygon geometry (Clipper2)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm run typecheck && node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/server.js",
+    "start:https": "HTTPS=1 node dist/server.js",
+    "dev": "node build.mjs && node dist/server.js",
+    "test": "node --import tsx --test test/*.test.ts",
+    "bench": "node --import tsx bench/fill-bench.ts",
+    "bench:erase": "node --import tsx bench/erase-bench.ts"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@countertype/clipper2-ts": "1.5.4-3.9a869ba",
+    "lib0": "^0.2.120",
+    "ws": "^8.23.1",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
