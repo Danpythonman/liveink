@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Ink Canvas D — SVG + op log</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #212529; background: #f8f9fa; }
+  body { display: flex; flex-direction: column; }
+  header { padding: 6px 8px; border-bottom: 1px solid #ced4da; background: #fff; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  header h1 { font-size: 15px; margin: 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  button, select, input[type=number], input[type=text] { min-height: 40px; font: inherit; padding: 0 10px; border: 1px solid #adb5bd; border-radius: 6px; background: #fff; }
+  input[type=number] { width: 80px; }
+  label { display: inline-flex; gap: 4px; align-items: center; }
+  .status { padding: 2px 8px; border-radius: 10px; background: #e9ecef; }
+  .status.connected { background: #d3f9d8; } .status.connecting { background: #fff3bf; } .status.disconnected { background: #ffe3e3; }
+  code { background: #f1f3f5; padding: 2px 4px; border-radius: 4px; user-select: all; -webkit-user-select: all; }
+  main { flex: 1; min-height: 280px; display: flex; flex-direction: column; }
+  ink-canvas { flex: 1; min-height: 0; }
+  #headless { display: none; padding: 6px 8px; background: #fff4e6; border-bottom: 1px solid #ffd8a8; }
+  #headless.on { display: flex; }
+  #headless button[aria-pressed=true] { background: #f08c00; color: #fff; border-color: #f08c00; }
+  details { background: #fff; border-top: 1px solid #ced4da; }
+  summary { padding: 8px; cursor: pointer; font-weight: 600; min-height: 40px; }
+  #debug { max-height: 38vh; overflow: auto; padding: 0 8px 8px; }
+  #debug table { border-collapse: collapse; width: 100%; font: 12px ui-monospace, Menlo, Consolas, monospace; }
+  #debug td, #debug th { border-bottom: 1px solid #e9ecef; padding: 2px 6px; text-align: left; white-space: nowrap; }
+  #debug tr.ok td.res { color: #2b8a3e; } #debug tr.no td.res { color: #c92a2a; } #debug tr.cancel { background: #fff5f5; }
+  #palm { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 6px 0; }
+  .hint { color: #868e96; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ink Canvas · variant D</h1>
+  <span>Room <b id="room"></b></span>
+  <span>Share: <code id="share"></code></span>
+  <span id="status" class="status">disconnected</span>
+  <span id="peers">0 peers</span>
+  <span id="pen">pen: not detected</span>
+</header>
+<header class="row">
+  <button id="exportJson">Export JSON</button>
+  <button id="exportSvg">Export SVG</button>
+  <button id="exportPng">Export PNG</button>
+  <button id="importJson">Import JSON</button>
+  <input id="importFile" type="file" accept=".json,application/json" hidden>
+  <label><input id="readonly" type="checkbox"> Read-only</label>
+  <label>Input mode
+    <select id="inputMode"><option value="auto">auto</option><option value="any">any</option><option value="pen-only">pen-only</option></select>
+  </label>
+  <label><input id="headlessToggle" type="checkbox"> Headless demo (custom buttons)</label>
+  <button id="offline">Go offline</button>
+  <label>Name <input id="name" type="text" size="10"></label>
+</header>
+<div id="headless" class="row">
+  <b>Custom UI →</b>
+  <button data-tool="pen">Pen</button>
+  <button data-tool="eraser">Eraser</button>
+  <button data-tool="rect">Rect</button>
+  <button data-tool="ellipse">Ellipse</button>
+  <button data-tool="text">Text</button>
+  <button data-tool="select">Select</button>
+  <button data-color="#e03131" style="color:#e03131">● red</button>
+  <button data-color="#1971c2" style="color:#1971c2">● blue</button>
+  <button data-color="#1e1e1e">● black</button>
+  <button id="hThinner">− width</button><span id="hWidth"></span><button id="hThicker">+ width</button>
+  <button id="hUndo">Undo</button><button id="hRedo">Redo</button>
+  <button id="hDelete">Delete selection</button><button id="hClear">Clear</button>
+</div>
+<main>
+  <ink-canvas id="ink" toolbar width="1600" height="1000"></ink-canvas>
+</main>
+<details id="debugPanel">
+  <summary>Debug: pointer events &amp; palm rejection</summary>
+  <div id="debug">
+    <div class="row">
+      <label><input id="dbgMoves" type="checkbox"> show move events</label>
+      <label><input id="dbgHover" type="checkbox"> show pen hover</label>
+      <button id="dbgClear">Clear log</button>
+      <button id="resetPen">Reset pen detection</button>
+      <span class="hint">Pen mode: once a pen is seen, touch is ignored (input-mode=auto).</span>
+    </div>
+    <div id="palm"></div>
+    <table><thead><tr><th>time</th><th>phase</th><th>type</th><th>id</th><th>pressure</th><th>w×h</th><th>buttons</th><th>primary</th><th>result</th><th>reason</th></tr></thead><tbody id="log"></tbody></table>
+  </div>
+</details>
+<script type="module" src="build/demo.js"></script>
+</body>
+</html>

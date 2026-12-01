@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ink Canvas · Variant A</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; background: #fafafa; color: #222; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 6px 10px; background: #263238; color: #eceff1; }
+  header h1 { font-size: 15px; margin: 0; }
+  header code { background: #37474f; padding: 2px 6px; border-radius: 4px; user-select: all; -webkit-user-select: all; }
+  .status { font-weight: 600; }
+  .status.connected { color: #81c784; } .status.connecting { color: #ffd54f; } .status.disconnected, .status.offline { color: #e57373; }
+  nav, .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid #ddd; background: #fff; }
+  button, select, label.btn { min-height: 40px; font: inherit; padding: 0 10px; border: 1px solid #bbb; border-radius: 6px; background: #fff; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+  nav button[aria-selected="true"] { background: #263238; color: #fff; }
+  main { flex: 1; min-height: 0; display: flex; }
+  .tab { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .tab[hidden] { display: none; }
+  ink-canvas { flex: 1; min-height: 0; height: auto; }
+  #debug { width: 340px; max-width: 45vw; overflow: auto; border-left: 1px solid #ddd; background: #fff; font: 12px ui-monospace, monospace; padding: 6px; }
+  #debug[hidden] { display: none; }
+  #debug table { border-collapse: collapse; width: 100%; }
+  #debug td, #debug th { border-bottom: 1px solid #eee; padding: 2px 3px; text-align: left; vertical-align: top; }
+  .ok { color: #2e7d32; } .no { color: #c62828; }
+  .headless-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px; background: #fff3e0; border-bottom: 1px solid #ddd; }
+  .headless-bar button[aria-pressed="true"] { background: #fb8c00; color: #fff; }
+  input[type=file] { display: none; }
+  @media (max-width: 700px) { #debug { position: fixed; right: 0; bottom: 0; height: 45vh; width: 100vw; max-width: none; border-top: 1px solid #ccc; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ink Canvas · A (canvas + op-log)</h1>
+  <span>Room: <b id="room"></b></span>
+  <span>Share: <code id="share"></code></span>
+  <span>Status: <span id="status" class="status offline">offline</span></span>
+  <span>Peers: <b id="peerCount">0</b> <span id="peerNames"></span></span>
+  <span>Pen mode: <b id="pen">off</b></span>
+</header>
+<nav>
+  <button id="tabMainBtn" aria-selected="true">Built-in toolbar</button>
+  <button id="tabHeadlessBtn" aria-selected="false">Headless API example</button>
+  <span style="flex:1"></span>
+  <label class="btn">Name <input id="name" size="10" style="font:inherit"></label>
+</nav>
+<div class="controls">
+  <button id="exJson">Export JSON</button>
+  <button id="exSvg">Export SVG</button>
+  <button id="exPng">Export PNG</button>
+  <label class="btn">Import JSON<input type="file" id="imJson" accept=".json,application/json"></label>
+  <label class="btn"><input type="checkbox" id="ro"> Read-only</label>
+  <label class="btn">Input mode
+    <select id="mode"><option value="auto">auto (sticky pen)</option><option value="any">any (touch draws)</option><option value="pen-only">pen-only</option></select>
+  </label>
+  <label class="btn"><input type="checkbox" id="dbgToggle"> Debug panel</label>
+</div>
+<main>
+  <section class="tab" id="tabMain">
+    <ink-canvas id="ink" toolbar width="1600" height="1000"></ink-canvas>
+  </section>
+  <section class="tab" id="tabHeadless" hidden>
+    <div class="headless-bar" id="hbar">
+      <button data-tool="pen" aria-pressed="true">Pen</button>
+      <button data-tool="eraser">Eraser</button>
+      <button data-tool="rect">Box</button>
+      <button data-tool="text">Text</button>
+      <button data-tool="select">Select</button>
+      <button data-color="#d81b60" style="color:#d81b60">● Pink</button>
+      <button data-color="#00897b" style="color:#00897b">● Teal</button>
+      <button data-width="3">Thin</button>
+      <button data-width="12">Thick</button>
+      <button id="hUndo">Undo</button>
+      <button id="hRedo">Redo</button>
+      <button id="hDel">Delete selection</button>
+      <button id="hClear">Clear</button>
+      <span id="hInfo"></span>
+    </div>
+    <ink-canvas id="inkHeadless" width="1600" height="1000"></ink-canvas>
+  </section>
+  <aside id="debug" hidden>
+    <div><b>Pointer events</b> (newest first) — pen detected: <b id="dbgPen">no</b> <button id="dbgClear" style="min-height:28px">clear</button></div>
+    <table><thead><tr><th>event</th><th>type</th><th>press</th><th>w×h</th><th>btn</th><th>prim</th><th>result</th></tr></thead><tbody id="dbgRows"></tbody></table>
+  </aside>
+</main>
+<script type="module" src="./demo.js"></script>
+</body>
+</html>

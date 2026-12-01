@@ -1,0 +1,28 @@
+{
+  "name": "ink-canvas-b-svg-crdt",
+  "version": "0.1.0",
+  "private": true,
+  "description": "<ink-canvas> Web Component — variant B: SVG rendering + Yjs CRDT sync with a custom framed WebSocket protocol",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/server/main.js",
+    "dev": "node build.mjs && node dist/server/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test --test-reporter=spec \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "ws": "8.23.1",
+    "yjs": "13.6.27"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "@types/ws": "8.18.1",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3"
+  }
+}

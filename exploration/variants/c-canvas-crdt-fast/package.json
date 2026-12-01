@@ -1,0 +1,29 @@
+{
+  "name": "ink-canvas-c-canvas-crdt-fast",
+  "version": "0.1.0",
+  "description": "Variant C: <ink-canvas> web component with layered Canvas 2D rendering, Yjs CRDT sync and low-latency pen input",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm run typecheck && node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/server.js",
+    "start:https": "HTTPS=1 node dist/server.js",
+    "dev": "node build.mjs && node dist/server.js",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "lib0": "^0.2.120",
+    "ws": "^8.23.1",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

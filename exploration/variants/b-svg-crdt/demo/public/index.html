@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#f4f5f8" />
+  <title>Ink Canvas · Variant B</title>
+  <link rel="stylesheet" href="/demo.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M15.2 4.3a2.3 2.3 0 0 1 3.3 3.3L8 18.1l-4.3 1.2 1.2-4.3z' fill='%234f46e5'/%3E%3C/svg%3E" />
+  <script type="module" src="/dist/demo.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M15.2 4.3a2.3 2.3 0 0 1 3.3 3.3L8 18.1l-4.3 1.2 1.2-4.3z" fill="currentColor"/></svg>
+      </span>
+      <div>
+        <div class="title">Ink Canvas</div>
+        <div class="subtitle">Variant B · SVG + Yjs CRDT</div>
+      </div>
+    </div>
+
+    <div class="share" title="Open this URL on another device to join the same room">
+      <span class="label">Room</span>
+      <strong id="room-name">demo</strong>
+      <code id="share-url" tabindex="0">…</code>
+      <button id="copy-url" class="ghost small" type="button">Copy</button>
+    </div>
+
+    <div class="presence">
+      <span id="status" class="status" data-status="connecting"><i></i><span>Connecting…</span></span>
+      <span id="peers" class="peers" title="People in this room"></span>
+      <label class="me" title="Your name, shown to others">
+        <span id="me-dot" class="dot"></span>
+        <input id="me-name" maxlength="32" autocomplete="off" spellcheck="false" />
+      </label>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-main" aria-selected="true" aria-controls="panel-main">Canvas</button>
+    <button role="tab" id="tab-headless" aria-selected="false" aria-controls="panel-headless">Headless API</button>
+  </nav>
+
+  <main>
+    <section id="panel-main" role="tabpanel" class="panel">
+      <div class="controls" aria-label="Demo controls">
+        <div class="group">
+          <span class="glabel">Export</span>
+          <button id="export-json" type="button">JSON</button>
+          <button id="export-svg" type="button">SVG</button>
+          <button id="export-png" type="button">PNG</button>
+        </div>
+        <div class="group">
+          <label class="button" for="import-file">Import JSON</label>
+          <input id="import-file" type="file" accept="application/json,.json" hidden />
+        </div>
+        <div class="group">
+          <label class="toggle"><input id="readonly" type="checkbox" /> <span>Read-only</span></label>
+        </div>
+        <div class="group">
+          <span class="glabel">Input</span>
+          <select id="input-mode" aria-label="Input mode">
+            <option value="auto">auto (palm rejection)</option>
+            <option value="any">any (touch always draws)</option>
+            <option value="pen-only">pen-only</option>
+          </select>
+          <span id="pen-state" class="pill muted">no pen yet</span>
+          <button id="reset-pen" type="button" class="ghost" title="Forget the detected pen so fingers draw again">Reset pen</button>
+        </div>
+        <div class="group right">
+          <label class="toggle"><input id="debug-toggle" type="checkbox" /> <span>Pointer debug</span></label>
+        </div>
+      </div>
+      <div class="canvas-wrap">
+        <ink-canvas id="ink" toolbar width="1600" height="1000"></ink-canvas>
+      </div>
+    </section>
+
+    <section id="panel-headless" role="tabpanel" class="panel" hidden>
+      <p class="hint">Same component with the built-in toolbar hidden, driven entirely through its JS API by the plain HTML buttons below. Connected to the same room.</p>
+      <div class="controls headless-controls">
+        <div class="group" id="h-tools"></div>
+        <div class="group" id="h-colors"></div>
+        <div class="group">
+          <span class="glabel">Width</span>
+          <input id="h-width" type="range" min="1" max="30" value="4" />
+          <output id="h-width-out">4</output>
+        </div>
+        <div class="group">
+          <button id="h-undo" type="button" disabled>Undo</button>
+          <button id="h-redo" type="button" disabled>Redo</button>
+          <button id="h-delete" type="button">Delete selection</button>
+          <button id="h-clear" type="button" class="danger">Clear</button>
+        </div>
+        <div class="group right"><span id="h-info" class="pill muted">0 objects</span></div>
+      </div>
+      <div class="canvas-wrap">
+        <ink-canvas id="ink-headless" width="1600" height="1000"></ink-canvas>
+      </div>
+    </section>
+  </main>
+
+  <aside id="debug" class="debug" hidden aria-label="Pointer debug panel">
+    <div class="debug-head">
+      <strong>Pointer events</strong>
+      <span id="dbg-counts" class="pill muted"></span>
+      <label class="toggle small"><input id="dbg-moves" type="checkbox" /> <span>moves</span></label>
+      <label class="toggle small"><input id="dbg-hover" type="checkbox" checked /> <span>hover/info</span></label>
+      <button id="dbg-clear" class="ghost small" type="button">Clear</button>
+      <button id="dbg-close" class="ghost small" type="button" aria-label="Close debug panel">✕</button>
+    </div>
+    <div id="dbg-pen" class="dbg-pen"></div>
+    <div class="dbg-table-wrap">
+      <table>
+        <thead><tr><th>t</th><th>event</th><th>type</th><th>id</th><th>press.</th><th>w×h</th><th>btns</th><th>prim.</th><th>verdict</th><th>reason</th></tr></thead>
+        <tbody id="dbg-rows"></tbody>
+      </table>
+    </div>
+  </aside>
+
+  <div id="toast" class="page-toast" hidden></div>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "name": "ink-canvas-a-canvas-oplog",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "<ink-canvas> variant A: Canvas 2D rendering + server-ordered operation log sync",
+  "scripts": {
+    "build": "npm run typecheck && node build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "test": "node --test --test-reporter=spec test/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
