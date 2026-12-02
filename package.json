@@ -1,0 +1,18 @@
+{
+  "name": "liveink-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/canvas",
+    "packages/server"
+  ],
+  "scripts": {
+    "build": "npm run build -w @liveink/canvas && npm run build -w @liveink/server && node examples/build.mjs",
+    "test": "npm run build -w @liveink/canvas && npm test -w @liveink/canvas && npm test -w @liveink/server",
+    "typecheck": "npm run build -w @liveink/canvas && npm run typecheck -w @liveink/canvas && npm run typecheck -w @liveink/server",
+    "demo": "npm run build && node packages/server/dist/cli.js --static examples/dist --data-dir examples/.data"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

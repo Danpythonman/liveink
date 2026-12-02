@@ -1,0 +1,63 @@
+{
+  "name": "@liveink/server",
+  "version": "0.1.0",
+  "description": "Reference sync server for @liveink/canvas (<ink-canvas>): WebSocket rooms, pluggable storage, standalone CLI or attached to your own Node HTTP server.",
+  "keywords": [
+    "liveink",
+    "ink-canvas",
+    "websocket",
+    "yjs",
+    "crdt",
+    "collaborative",
+    "drawing",
+    "whiteboard",
+    "server"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "liveink-server": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "PROTOCOL.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build",
+    "prepack": "node -e \"require('fs').copyFileSync('../../docs/protocol.md','PROTOCOL.md')\"",
+    "postpack": "node -e \"require('fs').rmSync('PROTOCOL.md',{force:true})\""
+  },
+  "dependencies": {
+    "@liveink/canvas": "^0.1.0",
+    "ws": "^8.23.1",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

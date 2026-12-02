@@ -3,4 +3,6 @@ dist/
 data/
 *.log
 .DS_Store
+examples/dist/
+examples/.data/
 .env
