@@ -138,7 +138,7 @@ replace it with its own backend that speaks the same protocol.
   and peer count.
 - A **debug panel** (toggleable) showing the last pointer events: `pointerType`, `pressure`,
   `width/height`, `buttons`, `isPrimary`, whether it was accepted or rejected and why.
-  This is how the user will evaluate palm rejection on a real Samsung S Pen device.
+  This is how palm rejection gets evaluated on a real Samsung S Pen device.
 - Buttons for: export JSON/SVG/PNG (download), import JSON, readonly toggle, input-mode
   selector, and a "headless" example (a few custom HTML buttons driving the API with the
   built-in toolbar hidden) — can be a second tab/section of the page.
@@ -147,7 +147,7 @@ replace it with its own backend that speaks the same protocol.
 ## 9. Targets
 
 iPad Safari (Apple Pencil), Android Chrome (Samsung S Pen), desktop Chrome/Firefox/Safari/Edge.
-The user can only physically test **Samsung + S Pen** and desktop; be careful and explicit
+Hands-on testing is only possible on **Samsung + S Pen** and desktop; be careful and explicit
 about Safari/iPadOS-specific handling since it can't be hardware-tested.
 
 ## 10. Variant matrix
@@ -176,7 +176,7 @@ text re-editing, smooth animations), and extra care in edge cases.
 
 ---
 
-## 12. Decisions so far (from user testing)
+## 12. Decisions so far (from hands-on testing)
 
 | Round | Result |
 |---|---|
@@ -330,4 +330,4 @@ a tablet).
 - **Fills are snapshots:** a fill does not change shape when its bounding ink moves.
 - **Persistence of offline edits** (e.g. IndexedDB) is the host application's job, not the
   component's.
-- **Hardware:** verified by the user on Samsung S Pen and iPad + Apple Pencil (round 3, E3).
+- **Hardware:** verified by hand on Samsung S Pen and iPad + Apple Pencil (round 3, E3).

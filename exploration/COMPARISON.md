@@ -6,7 +6,7 @@ Four independent implementations of [SPEC.md](SPEC.md). Each is self-contained i
 ## Run
 
 ```bash
-./run-all.sh            # starts all four, prints LAN URLs (room "test")
+./run-all.sh base       # A–D on localhost:8405–8408 (the ports in the table below are each variant's own default)
 # or individually:
 cd variants/<name> && npm install && npm run build && npm start
 ```

@@ -1,6 +1,6 @@
 # Paint Bucket (Fill) — Shared Specification
 
-Round 2. The user tested variants A–D and picked **C (`variants/c-canvas-crdt-fast`)** as the
+Round 2. After hands-on testing of variants A–D, **C (`variants/c-canvas-crdt-fast`)** was chosen as the
 base. Each fill variant is a **copy of C** that adds a paint-bucket tool. All variants use the
 same behavior rules; they differ **only in the fill algorithm and how a fill is stored**.
 
