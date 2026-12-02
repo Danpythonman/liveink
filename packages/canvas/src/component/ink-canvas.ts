@@ -26,7 +26,7 @@ import {
   inLasso,
   inRect,
   setTextMeasurer,
-  simplify,
+  simplifyIndices,
   textLines,
   textWidth,
   translatePatch,
@@ -37,6 +37,9 @@ import { documentToSVG, drawFill, drawLiveStroke, drawObject, drawObjects, drawS
 import { FILL_PARAMS, inShapeInterior, type FillResult } from '../core/fill.js';
 import { applyFill, decideFill, planFill, topFillAt } from '../core/fill-tool.js';
 import { FillClient } from './fill-client.js';
+import { historyToGIF, type GifOptions } from './gif.js';
+import { HISTORY_LIMIT } from '../core/model.js';
+import type { HistoryEntry, InkHistory } from '../core/history.js';
 import {
   DEFAULT_BACKGROUND,
   ERASER_MODES,
@@ -133,7 +136,7 @@ export const ERASER_SIZES = [10, 20, 40, 80] as const;
 const ERASE_KEEPALIVE_MS = 1000;
 
 type Gesture =
-  | { kind: 'pen'; id: string; pts: number[]; predicted: number[]; sentIdx: number; lastSend: number; lastTs: number }
+  | { kind: 'pen'; id: string; pts: number[]; times: number[]; t0: number; predicted: number[]; sentIdx: number; lastSend: number; lastTs: number }
   | { kind: 'shape'; id: string; shape: ShapeKind; x1: number; y1: number; x2: number; y2: number; shift: boolean; lastSend: number; lastTs: number }
   | { kind: 'erase'; x: number; y: number; erased: number; lastTs: number; fills: boolean }
   | { kind: 'pixel-erase'; id: string; r: number; pts: number[]; sentIdx: number; lastSend: number; lastTs: number }
@@ -247,7 +250,7 @@ interface RemoteCursor {
 const ElementBase: typeof HTMLElement = typeof HTMLElement !== 'undefined' ? HTMLElement : (class {} as unknown as typeof HTMLElement);
 
 export class InkCanvasElement extends ElementBase {
-  static observedAttributes = ['width', 'height', 'toolbar', 'readonly', 'input-mode', 'tool', 'color', 'stroke-width', 'background', 'eraser-mode', 'eraser-size'];
+  static observedAttributes = ['width', 'height', 'toolbar', 'readonly', 'input-mode', 'tool', 'color', 'stroke-width', 'background', 'eraser-mode', 'eraser-size', 'history'];
 
   // ---- public-ish state
   private _tool: Tool = 'pen';
@@ -255,6 +258,8 @@ export class InkCanvasElement extends ElementBase {
   private _strokeWidth = 4;
   private _fontSize = 28;
   private _readonly = false;
+  private _recordHistory = true;
+  private _historyLimit = HISTORY_LIMIT;
   /** Fallback background (the `background` attribute as parsed before the element was connected). */
   private _bgDefault = DEFAULT_BACKGROUND;
   /** Last background reported via 'ink-background-change'. */
@@ -475,6 +480,9 @@ export class InkCanvasElement extends ElementBase {
       }
       case 'readonly':
         this.readonly = v !== null;
+        break;
+      case 'history':
+        this.recordHistory = v !== 'off';
         break;
       case 'input-mode':
         this.inputMode = (INPUT_MODES as readonly string[]).includes(v ?? '') ? (v as InputMode) : 'auto';
@@ -769,7 +777,7 @@ export class InkCanvasElement extends ElementBase {
     if (this._readonly || !this.selection.size) return;
     const ids = [...this.selection];
     this.setSelection([]);
-    this.model.remove(ids);
+    this.model.withHistory({ a: 'delete' }, () => this.model.remove(ids));
   }
 
   toJSON(): InkDocument {
@@ -786,6 +794,47 @@ export class InkCanvasElement extends ElementBase {
     const bg = opts.background ?? this.background;
     return documentToSVG(this.toJSON(), bg);
   }
+  /** Record this client's steps into the room's history (attribute `history="off"` disables). */
+  get recordHistory(): boolean {
+    return this._recordHistory;
+  }
+  set recordHistory(v: boolean) {
+    this._recordHistory = !!v;
+    this.model.recordHistory = this._recordHistory;
+  }
+  /** History size cap in bytes (default 2 MB); older steps are folded into a starting snapshot. */
+  get historyLimit(): number {
+    return this.model.historyLimit;
+  }
+  set historyLimit(v: number) {
+    if (v > 0) this._historyLimit = this.model.historyLimit = v;
+  }
+
+  /** The room's drawing history: every step in order, with timings (see the README). */
+  exportHistory(): InkHistory {
+    return { format: 'ink-canvas-history', version: 1, width: this.pageW, height: this.pageH, entries: this.historyEntries() };
+  }
+
+  /**
+   * Replay the drawing history as an animated GIF. Pass `history` (from exportHistory(), e.g.
+   * saved earlier) to render that instead of this room's.
+   */
+  async exportGIF(opts: GifOptions & { history?: InkHistory } = {}): Promise<Blob> {
+    const { history, ...rest } = opts;
+    if (history) return historyToGIF(history.entries, history.width, history.height, rest);
+    await this.whenErased();
+    return historyToGIF(this.historyEntries(), this.pageW, this.pageH, rest);
+  }
+
+  private historyEntries(): HistoryEntry[] {
+    const h = this.model.history();
+    if (h.length || (!this.model.size && this.model.backgroundRaw === null)) return h;
+    // Nothing recorded yet (e.g. a drawing from before 0.2): the current page as a start.
+    const base: HistoryEntry = { t: Date.now(), u: '', a: 'base', add: this.model.list().map((o) => structuredClone(o)), n: 0 };
+    if (this.model.backgroundRaw !== null) base.bg = this.model.backgroundRaw;
+    return [base];
+  }
+
   exportPNG(opts: { scale?: number; background?: string } = {}): Promise<Blob> {
     let scale = opts.scale ?? 1;
     if (!(scale > 0)) scale = 1;
@@ -936,6 +985,8 @@ export class InkCanvasElement extends ElementBase {
     this.unsubModel?.();
     if (this.model && this.model !== m) this.model.destroy();
     this.model = m;
+    m.recordHistory = this._recordHistory;
+    m.historyLimit = this._historyLimit;
     const off1 = m.onChange((info) => this.onModelChange(info));
     const um = m.undoManager;
     const h = () => this.emitHistory();
@@ -1349,7 +1400,7 @@ export class InkCanvasElement extends ElementBase {
     for (const ce of evs) {
       if (ce.timeStamp < g.lastTs) continue; // already consumed via pointerrawupdate
       const [x, y] = this.toLogical(ce.clientX, ce.clientY);
-      if (this.addPoint(x, y, ce.shiftKey)) used++;
+      if (this.addPoint(x, y, ce.shiftKey, ce.timeStamp)) used++;
       g.lastTs = ce.timeStamp;
       this.countEvent(ce.timeStamp);
     }
@@ -1381,7 +1432,7 @@ export class InkCanvasElement extends ElementBase {
     }
     this.debug(e, true, 'end');
     const [x, y] = this.toLogical(e.clientX, e.clientY);
-    if (this.gesture && this.gesture.kind !== 'tap') this.addPoint(x, y, e.shiftKey);
+    if (this.gesture && this.gesture.kind !== 'tap') this.addPoint(x, y, e.shiftKey, e.timeStamp);
     this.policy.end();
     this.finishGesture(e);
     this.sendCursorFrom(e, x, y, false);
@@ -1455,7 +1506,7 @@ export class InkCanvasElement extends ElementBase {
     const ts = e.timeStamp;
     switch (this._tool) {
       case 'pen':
-        this.gesture = { kind: 'pen', id: randomId(), pts: [x, y], predicted: [], sentIdx: 0, lastSend: 0, lastTs: ts };
+        this.gesture = { kind: 'pen', id: randomId(), pts: [x, y], times: [0], t0: ts, predicted: [], sentIdx: 0, lastSend: 0, lastTs: ts };
         break;
       case 'line':
       case 'rect':
@@ -1538,7 +1589,7 @@ export class InkCanvasElement extends ElementBase {
   private pendingEdit: string | null = null;
 
   /** Returns true if the point changed the gesture. */
-  private addPoint(x: number, y: number, shift: boolean): boolean {
+  private addPoint(x: number, y: number, shift: boolean, ts: number): boolean {
     const g = this.gesture;
     if (!g) return false;
     switch (g.kind) {
@@ -1547,6 +1598,7 @@ export class InkCanvasElement extends ElementBase {
         const lx = g.pts[n - 2]!, ly = g.pts[n - 1]!;
         if (Math.hypot(x - lx, y - ly) < MIN_POINT_DIST) return false;
         g.pts.push(x, y);
+        g.times.push(Math.max(g.times[g.times.length - 1]!, Math.round(ts - g.t0)));
         return true;
       }
       case 'shape': {
@@ -1610,12 +1662,14 @@ export class InkCanvasElement extends ElementBase {
     if (!hits.length && !unfill.size) return;
     // First deletion opens a new undo step; the rest of the drag merges into it.
     let merge = g.erased > 0;
-    if (hits.length) {
-      this.model.remove(hits, merge);
-      merge = true;
-    }
-    for (const id of hits) unfill.delete(id);
-    if (unfill.size) this.model.update(unfill, merge);
+    this.model.withHistory({ a: 'erase' }, () => {
+      if (hits.length) {
+        this.model.remove(hits, merge);
+        merge = true;
+      }
+      for (const id of hits) unfill.delete(id);
+      if (unfill.size) this.model.update(unfill, merge);
+    });
     g.erased += hits.length + unfill.size;
   }
 
@@ -1629,15 +1683,22 @@ export class InkCanvasElement extends ElementBase {
     if (!g) return;
     switch (g.kind) {
       case 'pen': {
-        const pts = g.pts.length > 4 ? simplify(g.pts, 0.2) : g.pts;
-        this.model.add({ id: g.id, type: 'stroke', color: this._color, width: this._strokeWidth, points: pts });
+        const keep = g.pts.length > 4 ? simplifyIndices(g.pts, 0.2) : g.times.map((_, i) => i);
+        const pts: number[] = [], times: number[] = [];
+        for (const i of keep) {
+          pts.push(g.pts[i * 2]!, g.pts[i * 2 + 1]!);
+          times.push(g.times[i] ?? 0);
+        }
+        this.model.withHistory({ a: 'stroke', pt: { [g.id]: times } }, () =>
+          this.model.add({ id: g.id, type: 'stroke', color: this._color, width: this._strokeWidth, points: pts }),
+        );
         this.provider?.sendEphemeral({ k: 'live-end', c: this.model.doc.clientID, id: g.id });
         break;
       }
       case 'shape': {
         const [x2, y2] = this.shapeEnd(g);
         if (Math.hypot(x2 - g.x1, y2 - g.y1) >= 2) {
-          this.model.add({ id: g.id, type: g.shape, color: this._color, width: this._strokeWidth, x1: g.x1, y1: g.y1, x2, y2 });
+          this.model.withHistory({ a: 'shape' }, () => this.model.add({ id: g.id, type: g.shape, color: this._color, width: this._strokeWidth, x1: g.x1, y1: g.y1, x2, y2 }));
         }
         this.provider?.sendEphemeral({ k: 'live-end', c: this.model.doc.clientID, id: g.id });
         break;
@@ -1654,7 +1715,7 @@ export class InkCanvasElement extends ElementBase {
             const o = this.model.get(id);
             if (o) patches.set(id, translatePatch(o, g.dx, g.dy));
           }
-          this.model.update(patches);
+          this.model.withHistory({ a: 'move' }, () => this.model.update(patches));
         } else if (this.pendingEdit) {
           const o = this.model.get(this.pendingEdit);
           if (o?.type === 'text') this.openEditor(o.x, o.y, o);
@@ -2119,11 +2180,12 @@ export class InkCanvasElement extends ElementBase {
     const text = this.editor.value.replace(/\s+$/, '');
     this.editor.hidden = true;
     this.editor.value = '';
-    if (ed.id && this.model.has(ed.id)) {
-      if (!text.trim()) this.model.remove([ed.id]);
-      else if (text !== ed.original) this.model.update({ [ed.id]: { text } as Partial<InkObject> });
+    const id = ed.id;
+    if (id && this.model.has(id)) {
+      if (!text.trim()) this.model.withHistory({ a: 'text' }, () => this.model.remove([id]));
+      else if (text !== ed.original) this.model.withHistory({ a: 'text' }, () => this.model.update({ [id]: { text } as Partial<InkObject> }));
     } else if (text.trim()) {
-      this.model.add({ type: 'text', color: ed.color, x: ed.x, y: ed.y, text, fontSize: ed.fontSize });
+      this.model.withHistory({ a: 'text' }, () => this.model.add({ type: 'text', color: ed.color, x: ed.x, y: ed.y, text, fontSize: ed.fontSize }));
     }
     this.updateHidden();
   }

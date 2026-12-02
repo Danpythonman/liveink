@@ -6,6 +6,7 @@ import { InkCanvasElement, defineInkCanvas } from './component/ink-canvas.js';
 
 export { InkCanvasElement, defineInkCanvas };
 export type { PointerDebugInfo, FillInfo, EraseInfo } from './component/ink-canvas.js';
+export { historyToGIF, type GifOptions } from './component/gif.js';
 export * from './core.js';
 
 defineInkCanvas();

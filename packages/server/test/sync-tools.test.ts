@@ -116,3 +116,22 @@ test('background colour syncs between clients and undo is per user', async () =>
   assert.equal(C.model.background, '#223344');
   assert.equal(C.model.toJSON(W, H).background, '#223344');
 });
+
+test('drawing history: both clients record into one shared history that replays to the page', async () => {
+  const { HistoryReplay } = await import('@liveink/canvas/core');
+  const A = client('history-1', 'A');
+  const B = client('history-1', 'B');
+  await Promise.all([A.provider.whenSynced(), B.provider.whenSynced()]);
+  A.model.withHistory({ a: 'stroke', pt: { s1: [0, 50, 100] } }, () => A.model.add({ id: 's1', type: 'stroke', color: '#000', width: 4, points: [10, 10, 50, 20, 90, 10] }));
+  await waitFor(() => B.model.has('s1'), 3000, 'stroke reaches B');
+  B.model.add({ type: 'rect', color: '#f00', width: 2, x1: 100, y1: 100, x2: 300, y2: 200 });
+  await waitFor(() => A.model.size === 2, 3000, 'rect reaches A');
+  A.model.undo();
+  await waitFor(() => B.model.size === 1 && B.model.history().length === 3, 3000, 'undo reaches B');
+  const h = A.model.history();
+  assert.deepEqual(h.map((e) => `${e.u}:${e.a}`), ['A:stroke', 'B:edit', 'A:undo']);
+  assert.equal(JSON.stringify(B.model.history()), JSON.stringify(h));
+  const r = new HistoryReplay(h);
+  const f = r.frameAt(r.duration);
+  assert.deepEqual(f.objects.map((o) => o.id), B.model.list().map((o) => o.id));
+});

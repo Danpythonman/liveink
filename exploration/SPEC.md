@@ -331,3 +331,40 @@ a tablet).
 - **Persistence of offline edits** (e.g. IndexedDB) is the host application's job, not the
   component's.
 - **Hardware:** verified by hand on Samsung S Pen and iPad + Apple Pencil (round 3, E3).
+
+## 21. Drawing history and GIF export (added after release 0.1.0)
+
+Users can watch how a drawing was made, not only the finished page.
+
+- **Recording.** Every completed local step is appended to a history that lives in the room's
+  shared document (a Y.Array next to the objects). It is synced and saved with the room, so it
+  works with any backend and needs no protocol change. Each entry has a timestamp, the author,
+  an action label (`stroke`, `shape`, `text`, `erase`, `fill`, `move`, `delete`, `clear`,
+  `background`, `load`, `undo`, `redo`, `edit`), and the **result** of the step as a diff:
+  removed ids, added objects, changed fields, background change. Erase and fill record the
+  geometry they produced, so replay never recomputes anything and matches what users saw.
+- **Live strokes.** A pen stroke also records a time offset for each of its points, so replay
+  draws it at the speed it was drawn.
+- **Undo is not hidden.** Undo and redo are recorded as steps of their own.
+- **Order and clocks.** Order is the order of the shared array. Device clocks differ, so a
+  client only uses its clock for gaps: each new timestamp is at least the last entry's, and a
+  client whose clock is behind a peer's adopts the peer's (learned from remote entries).
+- **Old drawings.** A room that already has content when the first step is recorded gets a
+  `base` entry with that content first; replay starts from it.
+- **Size cap.** Default 2 MB of history JSON per room, not counting the `base` (which is about
+  the size of the drawing itself). Past the cap, the oldest steps are folded into the `base`
+  until the steps are under half the cap. Only a leading
+  run of `base` entries counts (the one that folded the most steps wins); a later `base` is
+  ignored.
+- **Opt-out.** `history="off"` stops this client from recording. All clients of a room should
+  use the same setting, or the history has gaps.
+- **API.** `exportHistory()` returns `{ format: 'ink-canvas-history', version: 1, width,
+  height, entries }`. `exportGIF({ fps, speed, maxPause, endHold, scale, maxSize, background,
+  onProgress, signal })` replays it offscreen and encodes a GIF in the browser. Real timings
+  are always stored; `maxPause` (default 1 s) only shortens long idle gaps in the replay.
+  `HistoryReplay` (in `core`) gives any host the state at a replay time, to build its own
+  player or video.
+- **Tests:** a scripted session (stroke, partial erase, fill, move, undo, background, clear)
+  replays to exactly the final document; a peer's steps interleave in array order; a stroke
+  replays progressively; idle gaps are capped; compaction keeps replay's final state equal to
+  the document; old content becomes a base.

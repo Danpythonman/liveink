@@ -145,6 +145,9 @@ test('rooms persist across server restarts (file storage)', async () => {
     const B = makeClient(s1.port, 'persist/room ünïcode', 'B');
     await B.provider.whenSynced();
     assert.equal(B.model.get(o.id)?.type, 'text');
+    // The drawing history is part of the room and survives the restart too.
+    assert.deepEqual(B.model.history().map((e) => [e.u, e.a]), [['A', 'edit']]);
+    assert.equal(B.model.history()[0]!.add?.[0]?.id, o.id);
     B.close();
     await s1.close();
   } finally {

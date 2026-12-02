@@ -104,3 +104,7 @@ td.reason { white-space: normal; min-width: 140px; }
 .fill-dbg { margin-top: 8px; border-top: 1px solid rgba(127,127,127,.25); padding-top: 6px; }
 .fill-dbg .log-title { font-weight: 700; margin-bottom: 4px; }
 .fill-params { font-size: 11px; opacity: .75; margin-top: 4px; line-height: 1.35; }
+
+#gif-dialog { max-width: min(96vw, 900px); border: 1px solid #ccc; border-radius: 8px; padding: 12px; }
+#gif-dialog img { display: block; max-width: 100%; height: auto; margin-bottom: 8px; }
+#gif-dialog form { display: flex; gap: 12px; justify-content: flex-end; align-items: center; }

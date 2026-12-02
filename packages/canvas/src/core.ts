@@ -1,8 +1,10 @@
 /**
  * @liveink/canvas/core: the DOM-free parts. Use them in Node, workers, tests or a custom UI:
- * the document model (Yjs), the sync provider and transport, and the fill / erase geometry.
+ * the document model (Yjs), the sync provider and transport, the fill / erase geometry, and
+ * drawing-history replay.
  */
-export { InkModel, type ChangeInfo } from './core/model.js';
+export { InkModel, HISTORY_LIMIT, type ChangeInfo } from './core/model.js';
+export { HistoryReplay, normalizeHistory, applyEntry, type HistoryEntry, type HistoryAction, type InkHistory, type ReplayOptions, type ReplayFrame } from './core/history.js';
 export { InkSyncProvider } from './core/provider.js';
 export { WebSocketTransport } from './core/transport.js';
 export type { InkTransport, InkTransportHandlers, WebSocketTransportOptions } from './core/transport.js';

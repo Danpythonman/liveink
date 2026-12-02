@@ -203,6 +203,48 @@ one point = a disc), arcs to ≤ 0.02 units, the boolean operation runs on a 1/3
 grid, and every ring is simplified with Ramer–Douglas–Peucker at 0.1 units before rounding to 0.01.
 Limits as for `fill` (20 000 rings, 600 000 coordinates).
 
+### 4.4 Drawing history
+
+```
+doc.getArray("history") : Y.Array<JSON entry>   // append-only, oldest first
+```
+
+Each client appends one entry per completed local step, in its own transaction, under an origin
+that its undo manager does not track (so undo never removes history). Entries are plain JSON:
+
+```
+{
+  t:   number,            // ms since the epoch when the step finished, on the room clock (below)
+  u:   string,            // author id ("" for a base)
+  a:   "stroke" | "shape" | "text" | "erase" | "fill" | "move" | "delete" | "edit"
+     | "clear" | "background" | "load" | "undo" | "redo" | "base",
+  del?: string[],         // object ids removed          (applied 1st)
+  add?: InkObject[],      // objects added, in full       (applied 2nd)
+  upd?: { [id]: fields }, // fields changed on objects    (applied 3rd)
+  bg?:  string | null,    // page background changed; null = default
+  pt?:  { [strokeId]: number[] }, // pen strokes in add: ms since the stroke's first point, per point
+  n?:   number            // base only: number of steps folded into it
+}
+```
+
+An entry is the **result** of the step on the document (§4–4.2), so a replayer only applies diffs:
+erase and fill geometry is never recomputed. Undo and redo are steps of their own, with the diff
+that the undo made.
+
+* **Order** is array order. **Time:** a client stamps `max(now + offset, t of the last entry)`,
+  where `offset ≥ 0` is the largest `t − now` it has seen on a peer's entry as it arrived (a
+  clock that is behind adopts the peer's). A replayer uses `t` only for the gaps between steps.
+* **Base:** when a client records its first step into an empty history while the document already
+  has content, it first appends `{ a: "base", add: <all objects>, bg, n: 0 }`.
+* **Compaction:** when the entries other than the base exceed the cap (reference client: 2 MB of
+  JSON), the client that appended replaces the oldest entries with one `base` holding the state
+  they produce, keeping the newest steps that fit in half the cap.
+* **Replay rule:** only a leading run of `base` entries counts, and of those the one with the
+  largest `n`; any later `base` is ignored. Untrusted entries are validated like objects (§4).
+* A client may not record at all (`history="off"`); the history then has gaps.
+
+`exportHistory()` returns `{ format: "ink-canvas-history", version: 1, width, height, entries }`.
+
 ## 5. Awareness (presence)
 
 Standard [y-protocols awareness](https://github.com/yjs/y-protocols) binary encoding:

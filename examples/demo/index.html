@@ -37,6 +37,8 @@
         <button id="export-json" type="button">Export JSON</button>
         <button id="export-svg" type="button">Export SVG</button>
         <button id="export-png" type="button">Export PNG</button>
+        <button id="export-gif" type="button" title="Replay how the drawing was made, as an animated GIF">Export GIF</button>
+        <button id="export-history" type="button" title="Every step with timings (JSON)">Export history</button>
         <label class="file-btn">Import JSON<input id="import-json" type="file" accept="application/json,.json"></label>
         <button id="load-fill-test" type="button" title="Replace this room's drawing with the fill test preset">Load fill test</button>
         <button id="load-stress" type="button" title="Replace this room's drawing with 3000 random strokes (eraser performance check)">Load 3000 strokes</button>
@@ -91,6 +93,11 @@
       <div id="h-svg-out" class="svg-out" hidden></div>
     </section>
   </main>
+
+  <dialog id="gif-dialog">
+    <img id="gif-preview" alt="Replay of the drawing">
+    <form method="dialog"><a id="gif-download" download>Download</a> <button>Close</button></form>
+  </dialog>
 
   <aside id="debug" class="debug" hidden>
     <div class="debug-head" id="dbg-head" title="Drag to move">

@@ -257,8 +257,15 @@ export function translated<T extends InkObject>(o: T, dx: number, dy: number): T
 
 /** Ramer–Douglas–Peucker on a flat point list. */
 export function simplify(points: number[], epsilon: number): number[] {
-  const n = points.length / 2;
-  if (n <= 2) return points.slice();
+  const out: number[] = [];
+  for (const i of simplifyIndices(points, epsilon)) out.push(points[i * 2]!, points[i * 2 + 1]!);
+  return out;
+}
+
+/** Ramer–Douglas–Peucker: indices of the points to keep, in order. */
+export function simplifyIndices(points: number[], epsilon: number): number[] {
+  const n = Math.floor(points.length / 2);
+  if (n <= 2) return Array.from({ length: n }, (_, i) => i);
   const keep = new Uint8Array(n);
   keep[0] = keep[n - 1] = 1;
   const stack: Array<[number, number]> = [[0, n - 1]];
@@ -279,7 +286,7 @@ export function simplify(points: number[], epsilon: number): number[] {
     }
   }
   const out: number[] = [];
-  for (let i = 0; i < n; i++) if (keep[i]) out.push(points[i * 2]!, points[i * 2 + 1]!);
+  for (let i = 0; i < n; i++) if (keep[i]) out.push(i);
   return out;
 }
 

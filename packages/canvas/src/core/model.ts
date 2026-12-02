@@ -13,6 +13,7 @@
  * continuous gestures (eraser drag) use `continueAction()` to merge into the same step.
  */
 import * as Y from 'yjs';
+import { foldHistory, isHistoryEntry, type HistoryAction, type HistoryEntry } from './history.js';
 import { DEFAULT_BACKGROUND, type InkDocument, type InkObject, type ShapeKind, type ShapeObject } from './types.js';
 
 export interface ChangeInfo {
@@ -127,6 +128,20 @@ function roundObject(o: InkObject): InkObject {
   }
 }
 
+/** A step being recorded: the net effect of one or more local transactions. */
+interface HistoryDraft {
+  a?: HistoryAction;
+  del: Set<string>;
+  add: Map<string, InkObject>;
+  upd: Map<string, Record<string, unknown>>;
+  bg?: string | null;
+}
+
+/** Default cap on a room's history (bytes of JSON), SPEC §21. */
+export const HISTORY_LIMIT = 2 * 1024 * 1024;
+/** Ignore peer clock samples further ahead than this (ms). */
+const MAX_CLOCK_SKEW = 24 * 3600_000;
+
 export class InkModel {
   readonly doc: Y.Doc;
   readonly objectsMap: Y.Map<Y.Map<unknown>>;
@@ -137,16 +152,36 @@ export class InkModel {
   readonly localOrigin: object = { name: 'ink-local' };
   author: string;
 
+  /** The room's drawing history (SPEC §21). */
+  readonly historyArray: Y.Array<HistoryEntry>;
+  /** Transaction origin of history writes (not tracked by undo). */
+  readonly historyOrigin: object = { name: 'ink-history' };
+  /** Record this client's steps into the history. */
+  recordHistory = true;
+  /**
+   * History size cap in bytes of JSON, not counting the starting `base`; past it the oldest
+   * steps are folded into the base.
+   */
+  historyLimit = HISTORY_LIMIT;
+  private draft: HistoryDraft | null = null;
+  private holdDepth = 0;
+  private meta: { a?: HistoryAction; pt?: Record<string, number[]> } | null = null;
+  private clockOffset = 0;
+  private sizes = new WeakMap<object, number>();
+
   private listeners = new Set<Listener>();
   private cache = new Map<string, InkObject>();
   private ordered: InkObject[] | null = null;
   private maxZ = 0;
 
-  constructor(opts: { doc?: Y.Doc; author?: string } = {}) {
+  constructor(opts: { doc?: Y.Doc; author?: string; recordHistory?: boolean; historyLimit?: number } = {}) {
     this.doc = opts.doc ?? new Y.Doc();
     this.author = opts.author ?? randomId(10);
+    if (opts.recordHistory === false) this.recordHistory = false;
+    if (opts.historyLimit) this.historyLimit = opts.historyLimit;
     this.objectsMap = this.doc.getMap('objects');
     this.pageMap = this.doc.getMap('page');
+    this.historyArray = this.doc.getArray('history');
     this.undoManager = new Y.UndoManager([this.objectsMap, this.pageMap], {
       trackedOrigins: new Set([this.localOrigin]),
       captureTimeout: 1e12, // grouping is explicit via stopCapturing()
@@ -156,8 +191,135 @@ export class InkModel {
     this.pageMap.observe((ev, tr) => {
       if (!ev.keysChanged.has('background')) return;
       const info: ChangeInfo = { local: tr.origin === this.localOrigin || tr.origin === this.undoManager, added: new Set(), updated: new Set(), removed: new Set(), background: true };
+      if (info.local) this.recordDraft(tr).bg = this.backgroundRaw;
       for (const l of this.listeners) l(info);
     });
+    this.doc.on('afterTransaction', (tr: Y.Transaction) => {
+      if (this.draft && this.holdDepth === 0 && tr.origin !== this.historyOrigin) this.flushHistory();
+    });
+    // Learn the shared clock from peers' entries (SPEC §21): an entry's time minus our clock
+    // when it arrives never exceeds the sender's clock lead, so the maximum is a safe estimate.
+    this.historyArray.observe((ev, tr) => {
+      if (tr.local) return;
+      const now = Date.now();
+      for (const d of ev.changes.delta) {
+        if (!d.insert || !Array.isArray(d.insert)) continue;
+        for (const e of d.insert) {
+          if (!isHistoryEntry(e)) continue;
+          const lead = e.t - now;
+          if (lead > this.clockOffset && lead < MAX_CLOCK_SKEW) this.clockOffset = lead;
+        }
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------ history (SPEC §21)
+
+  /** The room's history entries, oldest first. */
+  history(): HistoryEntry[] {
+    return this.historyArray.toArray().filter(isHistoryEntry);
+  }
+
+  /**
+   * Label the steps `fn` records (and attach per-point stroke times). Without a label, a step
+   * is `edit` (or `undo`/`redo`, or the label of the model method that made it).
+   */
+  withHistory<T>(meta: { a: HistoryAction; pt?: Record<string, number[]> }, fn: () => T): T {
+    const prev = this.meta;
+    this.meta = meta;
+    try {
+      return fn();
+    } finally {
+      this.meta = prev;
+    }
+  }
+
+  /** Approximate history size in bytes of JSON. */
+  historySize(): number {
+    let total = 0;
+    for (const e of this.historyArray.toArray()) total += this.entrySize(e);
+    return total;
+  }
+
+  private entrySize(e: HistoryEntry): number {
+    if (!e || typeof e !== 'object') return 0;
+    let n = this.sizes.get(e);
+    if (n === undefined) {
+      n = JSON.stringify(e).length;
+      this.sizes.set(e, n);
+    }
+    return n;
+  }
+
+  private stamp(): number {
+    const len = this.historyArray.length;
+    const last = len ? this.historyArray.get(len - 1) : undefined;
+    const lastT = last && typeof last.t === 'number' ? last.t : 0;
+    return Math.max(Math.round(Date.now() + this.clockOffset), lastT);
+  }
+
+  private recordDraft(tr: Y.Transaction): HistoryDraft {
+    if (!this.draft) this.draft = { del: new Set(), add: new Map(), upd: new Map() };
+    const d = this.draft;
+    if (tr.origin === this.undoManager) d.a = this.undoManager.undoing ? 'undo' : 'redo';
+    else if (!d.a && this.meta?.a) d.a = this.meta.a;
+    return d;
+  }
+
+  /** Before the first recorded step, capture content that predates recording as a `base`. */
+  private ensureBase(): void {
+    if (!this.recordHistory || this.historyArray.length > 0) return;
+    if (this.objectsMap.size === 0 && this.backgroundRaw === null) return;
+    const base: HistoryEntry = { t: this.stamp(), u: '', a: 'base', add: this.list().map((o) => structuredClone(o)), n: 0 };
+    if (this.backgroundRaw !== null) base.bg = this.backgroundRaw;
+    this.doc.transact(() => this.historyArray.push([base]), this.historyOrigin);
+  }
+
+  private holdHistory(a: HistoryAction): void {
+    this.holdDepth++;
+    if (!this.draft) this.draft = { del: new Set(), add: new Map(), upd: new Map() };
+    if (!this.draft.a) this.draft.a = this.meta?.a ?? a;
+  }
+
+  private releaseHistory(): void {
+    if (this.holdDepth > 0 && --this.holdDepth === 0 && this.draft) this.flushHistory();
+  }
+
+  private flushHistory(): void {
+    const d = this.draft;
+    this.draft = null;
+    if (!d || !this.recordHistory) return;
+    const e: HistoryEntry = { t: this.stamp(), u: this.author, a: d.a ?? this.meta?.a ?? 'edit' };
+    if (d.del.size) e.del = [...d.del];
+    if (d.add.size) e.add = [...d.add.values()].map((o) => structuredClone(o));
+    if (d.upd.size) e.upd = Object.fromEntries(d.upd) as Record<string, Partial<InkObject>>;
+    if (d.bg !== undefined) e.bg = d.bg;
+    if (!e.del && !e.add && !e.upd && e.bg === undefined) return;
+    const pt = this.meta?.pt;
+    if (pt && e.add) {
+      const own = Object.fromEntries(Object.entries(pt).filter(([id]) => d.add.has(id)));
+      if (Object.keys(own).length) e.pt = own;
+    }
+    this.doc.transact(() => this.historyArray.push([e]), this.historyOrigin);
+    this.compactHistory();
+  }
+
+  /** Fold the oldest steps into a base when the history is over its cap (SPEC §21). */
+  private compactHistory(): void {
+    const entries = this.historyArray.toArray();
+    // The base is about the size of the drawing itself and can't shrink, so it doesn't count.
+    let total = 0;
+    for (const e of entries) if (e?.a !== 'base') total += this.entrySize(e);
+    if (total <= this.historyLimit || entries.length < 2) return;
+    // Keep the newest steps that fit in half the cap (always at least the last one).
+    let keepFrom = entries.length - 1;
+    let kept = this.entrySize(entries[keepFrom]!);
+    while (keepFrom > 1 && kept + this.entrySize(entries[keepFrom - 1]!) <= this.historyLimit / 2) kept += this.entrySize(entries[--keepFrom]!);
+    const base = foldHistory(entries.slice(0, keepFrom));
+    this.doc.transact(() => {
+      this.historyArray.delete(0, keepFrom);
+      this.historyArray.insert(0, [base]);
+    }, this.historyOrigin);
   }
 
   /** The document's background colour, or null when none was set (= DEFAULT_BACKGROUND). */
@@ -175,10 +337,15 @@ export class InkModel {
     const c = color === null ? null : sanitizeColor(color);
     if (color !== null && !c) throw new Error('invalid background colour');
     if (c === this.backgroundRaw) return;
-    this.action(() => {
+    this.labelled('background', () => this.action(() => {
       if (c === null) this.pageMap.delete('background');
       else this.pageMap.set('background', c);
-    });
+    }));
+  }
+
+  private labelled(a: HistoryAction, fn: () => void): void {
+    if (this.meta?.a) fn();
+    else this.withHistory({ a }, fn);
   }
 
   // ------------------------------------------------------------------ reading
@@ -223,6 +390,7 @@ export class InkModel {
   /** Start a new undo step and run `fn` in a local transaction. */
   action(fn: () => void): void {
     this.flushPending();
+    this.ensureBase();
     this.undoManager.stopCapturing();
     this.doc.transact(fn, this.localOrigin);
   }
@@ -287,10 +455,10 @@ export class InkModel {
   clear(opts: { keepBackground?: boolean } = {}): void {
     const resetBg = !opts.keepBackground && this.backgroundRaw !== null;
     if (this.objectsMap.size === 0 && !resetBg) return;
-    this.action(() => {
+    this.labelled('clear', () => this.action(() => {
       for (const id of [...this.objectsMap.keys()]) this.objectsMap.delete(id);
       if (resetBg) this.pageMap.delete('background');
-    });
+    }));
   }
 
   /** Replace the whole document (one undo step). Invalid objects are skipped. Returns count loaded. */
@@ -307,13 +475,13 @@ export class InkModel {
       objs.push(roundObject(o));
     }
     const bg = sanitizeColor((doc as { background?: unknown }).background);
-    this.action(() => {
+    this.labelled('load', () => this.action(() => {
       for (const id of [...this.objectsMap.keys()]) this.objectsMap.delete(id);
       for (const o of objs) this.objectsMap.set(o.id, this.toYMap(o));
       // The background is part of the document: a file without one resets it to the default.
       if (bg && bg !== this.backgroundRaw) this.pageMap.set('background', bg);
       else if (!bg && this.pageMap.has('background')) this.pageMap.delete('background');
-    });
+    }));
     return objs.length;
   }
 
@@ -362,6 +530,23 @@ export class InkModel {
       });
     }
     if (!ops.length) return stats;
+    this.ensureBase();
+    this.holdHistory('erase');
+    let held = true;
+    const release = () => {
+      if (held) {
+        held = false;
+        this.releaseHistory();
+      }
+    };
+    try {
+      return await this.runChunks(ops, budgetMs, yieldFn, stats, release);
+    } finally {
+      release();
+    }
+  }
+
+  private async runChunks(ops: Array<() => void>, budgetMs: number, yieldFn: () => Promise<void>, stats: { chunks: number; maxChunkMs: number }, release: () => void) {
     let i = 0;
     const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const runChunk = (all: boolean) => {
@@ -380,6 +565,7 @@ export class InkModel {
       this.pendingFlush = () => {
         flushed = true;
         runChunk(true);
+        release(); // record the erase before the edit that interrupted it
       };
       await yieldFn();
       if (flushed) return stats;
@@ -398,22 +584,24 @@ export class InkModel {
     }
     const upd = [...(edits.update ?? [])].filter(([id]) => this.objectsMap.has(id));
     if (!remove.length && !add.length && !upd.length) return [];
-    this.action(() => {
+    this.labelled('erase', () => this.action(() => {
       for (const id of remove) this.objectsMap.delete(id);
       for (const o of add) this.objectsMap.set(o.id, this.toYMap(o));
       if (upd.length) this.update(new Map(upd), true);
-    });
+    }));
     return add;
   }
 
   undo(): boolean {
     this.flushPending();
+    this.ensureBase();
     this.undoManager.stopCapturing();
     return this.undoManager.undo() !== null;
   }
 
   redo(): boolean {
     this.flushPending();
+    this.ensureBase();
     this.undoManager.stopCapturing();
     return this.undoManager.redo() !== null;
   }
@@ -458,6 +646,7 @@ export class InkModel {
   }
 
   private onDeep(events: Y.YEvent<any>[], tr: Y.Transaction): void {
+    const fields = new Map<string, Set<string>>();
     const info: ChangeInfo = {
       local: tr.origin === this.localOrigin || tr.origin === this.undoManager,
       added: new Set(),
@@ -474,7 +663,12 @@ export class InkModel {
         }
       } else {
         const key = ev.path[0];
-        if (typeof key === 'string') touched.add(key);
+        if (typeof key === 'string') {
+          touched.add(key);
+          let f = fields.get(key);
+          if (!f) fields.set(key, (f = new Set()));
+          for (const k of (ev as Y.YMapEvent<unknown>).keysChanged) f.add(k);
+        }
       }
     }
     for (const key of touched) {
@@ -492,6 +686,31 @@ export class InkModel {
       }
     }
     this.ordered = null;
+    if (info.local && this.recordHistory) {
+      const d = this.recordDraft(tr);
+      for (const id of info.removed) {
+        d.add.delete(id);
+        d.upd.delete(id);
+        d.del.add(id);
+      }
+      for (const id of info.added) {
+        const o = this.cache.get(id);
+        if (!o) continue;
+        d.add.set(id, o);
+        d.upd.delete(id);
+      }
+      for (const id of info.updated) {
+        const o = this.cache.get(id)!;
+        const f = fields.get(id);
+        if (d.add.has(id) || !f) {
+          d.add.set(id, o);
+          continue;
+        }
+        let patch = d.upd.get(id);
+        if (!patch) d.upd.set(id, (patch = {}));
+        for (const k of f) patch[k] = (o as unknown as Record<string, unknown>)[k];
+      }
+    }
     for (const l of this.listeners) l(info);
   }
 }

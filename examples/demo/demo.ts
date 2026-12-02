@@ -103,6 +103,23 @@ const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
 $('#export-json').addEventListener('click', async () => (await ink.whenErased(), download(`ink-${room}-${stamp()}.json`, new Blob([JSON.stringify(ink.toJSON(), null, 1)], { type: 'application/json' }))));
 $('#export-svg').addEventListener('click', async () => (await ink.whenErased(), download(`ink-${room}-${stamp()}.svg`, new Blob([ink.exportSVG()], { type: 'image/svg+xml' }))));
 $('#export-png').addEventListener('click', async () => (await ink.whenErased(), download(`ink-${room}-${stamp()}.png`, await ink.exportPNG({ scale: 2 }))));
+$('#export-history').addEventListener('click', async () => (await ink.whenErased(), download(`ink-${room}-${stamp()}-history.json`, new Blob([JSON.stringify(ink.exportHistory())], { type: 'application/json' }))));
+$('#export-gif').addEventListener('click', async () => {
+  const btn = $<HTMLButtonElement>('#export-gif');
+  btn.disabled = true;
+  try {
+    const gif = await ink.exportGIF({ speed: 2, maxPause: 500, onProgress: (f) => (btn.textContent = `GIF ${Math.round(f * 100)}%`) });
+    const url = URL.createObjectURL(gif);
+    $<HTMLImageElement>('#gif-preview').src = url;
+    const a = $<HTMLAnchorElement>('#gif-download');
+    a.href = url;
+    a.download = `ink-${room}-${stamp()}.gif`;
+    $<HTMLDialogElement>('#gif-dialog').showModal();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Export GIF';
+  }
+});
 $<HTMLInputElement>('#import-json').addEventListener('change', async (e) => {
   const input = e.target as HTMLInputElement;
   const f = input.files?.[0];

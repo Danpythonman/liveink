@@ -1,6 +1,6 @@
 {
   "name": "@liveink/canvas",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "<ink-canvas>: a drawing Web Component with palm rejection (S Pen, Apple Pencil), paint bucket, pixel eraser and live multi-device sync over a documented protocol.",
   "keywords": [
     "web-component",
@@ -14,6 +14,8 @@
     "s-pen",
     "whiteboard",
     "collaborative",
+    "replay",
+    "gif",
     "yjs",
     "crdt"
   ],
@@ -74,6 +76,7 @@
   "devDependencies": {
     "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
+    "gifenc": "1.0.3",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },

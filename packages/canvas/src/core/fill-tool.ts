@@ -106,6 +106,10 @@ export function decideFill(list: readonly InkObject[], target: InkObject | null,
 
 /** Apply a decision as one undo step. Returns the id of the affected object, or null. */
 export function applyFill(model: InkModel, d: FillDecision | FillPlan, color: string): string | null {
+  return model.withHistory({ a: 'fill' }, () => applyFillStep(model, d, color));
+}
+
+function applyFillStep(model: InkModel, d: FillDecision | FillPlan, color: string): string | null {
   switch (d.kind) {
     case 'recolor-ink':
       if (!d.same) model.update({ [d.target.id]: { color } as Partial<InkObject> });

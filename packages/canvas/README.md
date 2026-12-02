@@ -8,6 +8,8 @@
   exactly, and a page background colour.
 - **Sync:** live multi-device drawing (draw on a tablet, watch it appear on a PC) over a
   documented protocol, with per-user undo.
+- **Replay:** every step is recorded with its timing, so you can export how the drawing was
+  made, as JSON or as an animated GIF.
 
 ```html
 <ink-canvas toolbar></ink-canvas>
@@ -96,6 +98,7 @@ white; it is one undo step.
 | `tool`, `color`, `stroke-width` | `pen`, `#1f2328`, `4` | Initial tool settings. |
 | `eraser-mode`, `eraser-size` | `pixel`, `20` | Eraser mode and diameter (logical units). |
 | `background` | `#ffffff` | Fallback page colour while the document has none. A room's own colour wins on join. |
+| `history` | `on` | `off` = this client doesn't record its steps into the room's history (see below). |
 
 ## API
 
@@ -116,6 +119,8 @@ interface InkCanvasElement extends HTMLElement {
   readonly peerList: PeerInfo[];
   readonly selectedIds: string[];
   readonly objectCount: number;
+  recordHistory: boolean;   // attribute history="off" = false
+  historyLimit: number;     // bytes, default 2 MB
 
   // actions
   undo(): void; redo(): void; canUndo(): boolean; canRedo(): boolean;
@@ -133,6 +138,8 @@ interface InkCanvasElement extends HTMLElement {
   loadJSON(doc: InkDocument | string): void;  // replaces the document (one undo step, synced)
   exportSVG(opts?: { background?: string }): string;
   exportPNG(opts?: { scale?: number; background?: string }): Promise<Blob>;  // background: 'transparent' to omit
+  exportHistory(): InkHistory;                       // every step, in order, with timings
+  exportGIF(opts?: GifOptions & { history?: InkHistory }): Promise<Blob>;  // replay as an animated GIF
 
   // sync
   connect(transport: InkTransport | string, opts: { room: string; user?: { id?: string; name?: string; color?: string } }): Promise<void>;
@@ -148,6 +155,45 @@ edits across page reloads is up to the host app.
 After a large pixel erase, the cut is computed in a Web Worker and applied in small slices, so
 the page never freezes. Call `await ink.whenErased()` before `toJSON()` / `exportSVG()` if an
 erase may have just finished.
+
+### Drawing history and GIF export
+
+Every completed step (a stroke, an erase, a fill, a move, undo, clear, …) is recorded with its
+time into the room's shared document, so it is synced and saved with the room, by
+`@liveink/server` or any backend. Pen strokes keep the timing of each point, so a replay draws
+them at the speed they were drawn.
+
+```js
+const gif = await ink.exportGIF({ speed: 2, maxPause: 500, onProgress: (f) => console.log(f) });
+img.src = URL.createObjectURL(gif);
+
+const history = ink.exportHistory(); // { format: 'ink-canvas-history', version: 1, width, height, entries }
+```
+
+| `exportGIF` option | Default | |
+|---|---|---|
+| `fps` | `12` | Frames per second while something changes. Unchanged frames are merged. |
+| `speed` | `1` | Playback speed (2 = twice as fast). |
+| `maxPause` | `1000` | Longest idle gap in the GIF (ms). The stored timings are untouched. |
+| `endHold` | `2000` | How long the finished drawing stays on screen at the end (ms). |
+| `scale` / `maxSize` | fit `800` px | Output size: a scale of the page, or the longest side in pixels. |
+| `background` | the page's | Override the background colour. |
+| `onProgress`, `signal` | | Progress callback (0–1) and an `AbortSignal`. |
+| `history` | this room's | Render a history saved earlier with `exportHistory()`. |
+
+`historyToGIF(entries, width, height, opts)` does the same without an element. `HistoryReplay`
+in `@liveink/canvas/core` gives you the picture at any replay time, to build your own player or
+video. The format is in [protocol.md §4.4](https://github.com/Danpythonman/liveink/blob/main/docs/protocol.md).
+
+Things to know:
+
+- Recording started in 0.2.0. A drawing from before then (or from a client with
+  `history="off"`) replays from a snapshot of what was on the page when recording began.
+- Undo and redo are part of the replay: you see the step, then the undo.
+- The history adds to the room's saved size. After 2 MB of steps (`historyLimit`), the oldest
+  steps are folded into a starting snapshot, so a long session's replay starts partway through.
+  A huge pixel erase on a dense page is the largest kind of step (it stores the cut pieces).
+- All clients in a room should use the same `history` setting, or the replay has gaps.
 
 ### Events
 
@@ -209,7 +255,7 @@ desktop Chrome. It targets current Chrome, Edge, Firefox and Safari (ES2020; `sa
   thread if workers are blocked, for example by a CSP that forbids `blob:` workers.
 - A bucket fill or a huge wipe on a page dense with lines can take a noticeable moment, but
   input stays live meanwhile.
-- Bundle: about 425 KB minified (about 125 KB gzipped) for the standalone build. The geometry library is included
+- Bundle: about 455 KB minified (about 135 KB gzipped) for the standalone build. The geometry library is included
   twice, once in the worker and once for the main-thread fallback.
 
 ## License

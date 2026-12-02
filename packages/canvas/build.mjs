@@ -1,5 +1,6 @@
 // Builds @liveink/canvas into dist/:
-//   index.js / core.js / protocol.js  ESM for bundlers (dependencies external, shared chunks)
+//   index.js / core.js / protocol.js  ESM for bundlers (dependencies external, shared chunks;
+//                                     gifenc is bundled in: it is tiny and CommonJS under Node)
 //   liveink.min.js                    standalone ESM bundle with everything, for <script type="module">
 // The fill/erase worker is bundled first and inlined as a string (started from a Blob URL), so
 // hosts never have to serve a separate worker file.
@@ -24,6 +25,6 @@ await build({
   outdir: 'dist',
   splitting: true,
   chunkNames: 'chunks/[name]-[hash]',
-  packages: 'external',
+  external: ['yjs', 'lib0', 'lib0/*', 'y-protocols', 'y-protocols/*', '@countertype/clipper2-ts'],
 });
 await build({ ...common, entryPoints: ['src/index.ts'], outfile: 'dist/liveink.min.js', minify: true, sourcemap: false, legalComments: 'eof' });

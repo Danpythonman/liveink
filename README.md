@@ -7,6 +7,8 @@ A drawing component for websites, delivered as the Web Component `<ink-canvas>`:
 - **Live sync:** draw on a tablet and watch it appear on a PC. Multi-user, with per-user undo.
 - **Tools:** pen, shapes, text, select, a paint bucket, and a pixel eraser that cuts lines
   exactly.
+- **Replay:** export how a drawing was made, step by step with real timings, as JSON or an
+  animated GIF.
 - **Bring your own backend**, or use the reference server: the protocol is documented.
 
 ```html
@@ -56,6 +58,7 @@ runnable. The story is in [exploration/README.md](exploration/README.md).
 | 2. Paint bucket | F1–F4: raster trace, raster mask, pure geometry, gap closing | **F3**: pure polygon geometry |
 | 3. Pixel eraser + background | E1–E3: cut geometry, erase marks, exact outline cuts | **E3**: exact outline cuts |
 | 4. Spec completion | G1: fills as walls, bucket recolours lines, clear to white, off-thread erase | became `packages/` |
+| 0.2.0 | Drawing history and GIF export (SPEC §21) | built directly on `packages/` |
 
 The commit history follows the rounds. It was assembled after the fact, so commit dates don't
 reflect when each round was built.
