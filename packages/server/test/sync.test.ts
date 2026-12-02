@@ -4,6 +4,7 @@ import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as Y from 'yjs';
+import WS from 'ws';
 import { createInkServer, type InkServer } from '../src/server.js';
 import { FileStorage, MemoryStorage } from '../src/storage.js';
 import { MsgType, PROTOCOL_VERSION, frame, jsonFrame, parseFrame, parseJson } from '@liveink/canvas/protocol';
@@ -171,7 +172,7 @@ const send = (ws: WebSocket, d: Uint8Array | string) => ws.send(d as Uint8Array<
 
 function rawSocket(): Promise<{ ws: WebSocket; frames: Array<{ type: number; payload: Uint8Array }>; closed: () => boolean }> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`);
+    const ws = new (WS as unknown as typeof WebSocket)(`ws://127.0.0.1:${srv.port}/ws`); // ws: Node 20 has no global WebSocket
     ws.binaryType = 'arraybuffer';
     const frames: Array<{ type: number; payload: Uint8Array }> = [];
     let isClosed = false;

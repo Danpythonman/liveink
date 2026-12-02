@@ -184,7 +184,8 @@ awareness inside a small framing, documented well enough to write a server in an
 
 `@liveink/canvas/core` has the DOM-free parts: the document model (`InkModel`, Yjs), the sync
 provider and `WebSocketTransport`, the fill engine and the eraser geometry. `@liveink/canvas/protocol`
-has just the framing constants. Both work in Node. Importing `@liveink/canvas` on a server (SSR)
+has just the framing constants. Both work in Node. On Node 20, which has no global `WebSocket`,
+pass one: `new WebSocketTransport(url, { WebSocket })` with `import WebSocket from 'ws'`. Importing `@liveink/canvas` on a server (SSR)
 does not throw; the element simply isn't registered there.
 
 ## Document format

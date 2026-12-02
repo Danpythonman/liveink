@@ -1,4 +1,5 @@
 import * as awarenessProtocol from 'y-protocols/awareness';
+import WS from 'ws';
 import { InkModel, InkSyncProvider, WebSocketTransport } from '@liveink/canvas/core';
 import type { EphemeralMessage } from '@liveink/canvas/protocol';
 import type { ConnectionStatus } from '@liveink/canvas/core';
@@ -18,7 +19,8 @@ export function makeClient(port: number, room: string, name: string): TestClient
   const model = new InkModel({ author: name });
   const awareness = new awarenessProtocol.Awareness(model.doc);
   awareness.setLocalState({ user: { id: name, name, color: '#123456' }, cursor: null });
-  const transport = new WebSocketTransport(`ws://127.0.0.1:${port}/ws`, { minDelayMs: 50, maxDelayMs: 300 });
+  // Pass `ws` explicitly: Node 20 has no global WebSocket.
+  const transport = new WebSocketTransport(`ws://127.0.0.1:${port}/ws`, { minDelayMs: 50, maxDelayMs: 300, WebSocket: WS as unknown as new (url: string) => WebSocket });
   const statuses: ConnectionStatus[] = [];
   const ephemeral: EphemeralMessage[] = [];
   const errors: TestClient['errors'] = [];

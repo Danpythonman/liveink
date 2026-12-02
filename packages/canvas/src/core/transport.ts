@@ -28,6 +28,11 @@ export interface WebSocketTransportOptions {
   minDelayMs?: number;
   maxDelayMs?: number;
   factor?: number;
+  /**
+   * WebSocket implementation (default: the global one in browsers and Node ≥ 22). On Node 20,
+   * pass the `ws` package: `new WebSocketTransport(url, { WebSocket })` after `import WebSocket from 'ws'`.
+   */
+  WebSocket?: new (url: string) => WebSocket;
 }
 
 /** Default transport: browser (or Node ≥ 22 global) WebSocket with exponential backoff + jitter. */
@@ -39,12 +44,16 @@ export class WebSocketTransport implements InkTransport {
   private paused = false;
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private opts: Required<WebSocketTransportOptions>;
+  private opts: Required<Omit<WebSocketTransportOptions, 'WebSocket'>>;
+  private Impl: (new (url: string) => WebSocket) | undefined;
   private cleanupGlobal: (() => void) | null = null;
 
   constructor(url: string, opts: WebSocketTransportOptions = {}) {
     this.url = url;
-    this.opts = { minDelayMs: 400, maxDelayMs: 10_000, factor: 1.8, ...opts };
+    const { WebSocket: impl, ...rest } = opts;
+    this.opts = { minDelayMs: 400, maxDelayMs: 10_000, factor: 1.8, ...rest };
+    this.Impl = impl ?? (typeof WebSocket !== 'undefined' ? WebSocket : undefined);
+    if (!this.Impl) throw new Error('WebSocketTransport: no WebSocket implementation available (Node < 22?). Pass one: new WebSocketTransport(url, { WebSocket }) with `import WebSocket from "ws"`.');
   }
 
   get isOpen(): boolean {
@@ -134,7 +143,7 @@ export class WebSocketTransport implements InkTransport {
     if (this.stopped || this.paused || this.ws) return;
     let ws: WebSocket;
     try {
-      ws = new WebSocket(this.url);
+      ws = new this.Impl!(this.url);
     } catch (e) {
       this.scheduleReconnect(String(e));
       return;
