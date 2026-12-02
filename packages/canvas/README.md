@@ -15,7 +15,7 @@
 
 Without a server it is a standalone canvas. Connect it to
 [`@liveink/server`](https://www.npmjs.com/package/@liveink/server), or to your own backend that
-speaks [the protocol](https://github.com/OWNER/liveink/blob/main/docs/protocol.md), and every
+speaks [the protocol](https://github.com/Danpythonman/liveink/blob/main/docs/protocol.md), and every
 device in the same room sees the same drawing live.
 
 ## Install
@@ -177,7 +177,7 @@ The element is a block you size with CSS. Shadow parts: `::part(wrap)`, `::part(
 
 `connect()` takes any object that implements `InkTransport` (send/receive binary frames plus
 status callbacks), so you can route sync through your own channel. The wire format is in
-[docs/protocol.md](https://github.com/OWNER/liveink/blob/main/docs/protocol.md): Yjs updates and
+[docs/protocol.md](https://github.com/Danpythonman/liveink/blob/main/docs/protocol.md): Yjs updates and
 awareness inside a small framing, documented well enough to write a server in another language.
 
 ### Headless and Node use
@@ -192,7 +192,7 @@ does not throw; the element simply isn't registered there.
 `toJSON()` returns `{ format: 'ink-canvas', version: 1, width, height, background, objects }`.
 Objects are strokes (point lists), lines, rects, ellipses, text, fills and `inkshape`s (ink that
 the pixel eraser has cut, stored as its exact outline). All coordinates are in logical units.
-See [docs/protocol.md §4](https://github.com/OWNER/liveink/blob/main/docs/protocol.md) for every
+See [docs/protocol.md §4](https://github.com/Danpythonman/liveink/blob/main/docs/protocol.md) for every
 field.
 
 ## Browsers

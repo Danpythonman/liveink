@@ -14,6 +14,15 @@
     "server"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Danpythonman/liveink.git",
+    "directory": "packages/server"
+  },
+  "homepage": "https://github.com/Danpythonman/liveink/tree/main/packages/server#readme",
+  "bugs": {
+    "url": "https://github.com/Danpythonman/liveink/issues"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/types/index.d.ts",
@@ -25,7 +34,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "liveink-server": "./dist/cli.js"
+    "liveink-server": "dist/cli.js"
   },
   "files": [
     "dist",

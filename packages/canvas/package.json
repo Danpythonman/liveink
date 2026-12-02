@@ -2,21 +2,61 @@
   "name": "@liveink/canvas",
   "version": "0.1.0",
   "description": "<ink-canvas>: a drawing Web Component with palm rejection (S Pen, Apple Pencil), paint bucket, pixel eraser and live multi-device sync over a documented protocol.",
-  "keywords": ["web-component", "custom-element", "drawing", "canvas", "ink", "stylus", "palm-rejection", "apple-pencil", "s-pen", "whiteboard", "collaborative", "yjs", "crdt"],
+  "keywords": [
+    "web-component",
+    "custom-element",
+    "drawing",
+    "canvas",
+    "ink",
+    "stylus",
+    "palm-rejection",
+    "apple-pencil",
+    "s-pen",
+    "whiteboard",
+    "collaborative",
+    "yjs",
+    "crdt"
+  ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Danpythonman/liveink.git",
+    "directory": "packages/canvas"
+  },
+  "homepage": "https://github.com/Danpythonman/liveink/tree/main/packages/canvas#readme",
+  "bugs": {
+    "url": "https://github.com/Danpythonman/liveink/issues"
+  },
   "type": "module",
-  "sideEffects": ["./dist/index.js", "./dist/liveink.min.js"],
+  "sideEffects": [
+    "./dist/index.js",
+    "./dist/liveink.min.js"
+  ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/types/index.d.ts", "import": "./dist/index.js" },
-    "./core": { "types": "./dist/types/core.d.ts", "import": "./dist/core.js" },
-    "./protocol": { "types": "./dist/types/protocol.d.ts", "import": "./dist/protocol.js" },
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/types/core.d.ts",
+      "import": "./dist/core.js"
+    },
+    "./protocol": {
+      "types": "./dist/types/protocol.d.ts",
+      "import": "./dist/protocol.js"
+    },
     "./standalone": "./dist/liveink.min.js",
     "./package.json": "./package.json"
   },
-  "files": ["dist", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
   "scripts": {
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -37,5 +77,7 @@
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },
-  "publishConfig": { "access": "public" }
+  "publishConfig": {
+    "access": "public"
+  }
 }

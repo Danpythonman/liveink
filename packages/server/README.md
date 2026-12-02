@@ -97,7 +97,7 @@ affecting the room.
 ## Protocol
 
 The wire protocol is documented in [PROTOCOL.md](PROTOCOL.md) (also at
-[docs/protocol.md](https://github.com/OWNER/liveink/blob/main/docs/protocol.md)), well enough to
+[docs/protocol.md](https://github.com/Danpythonman/liveink/blob/main/docs/protocol.md)), well enough to
 write a compatible server in another language.
 
 ## License
